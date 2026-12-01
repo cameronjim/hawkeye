@@ -12,12 +12,12 @@ using HawkeyeThugNodes::GetBrain;
 EStateTreeRunStatus FHawkeyeArcherDrawTask::EnterState(FStateTreeExecutionContext& Context,
 	const FStateTreeTransitionResult& /*Transition*/) const
 {
-	return Step(Context);
+	return Step(Context, 0.f);
 }
 
-EStateTreeRunStatus FHawkeyeArcherDrawTask::Tick(FStateTreeExecutionContext& Context, const float /*DeltaTime*/) const
+EStateTreeRunStatus FHawkeyeArcherDrawTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
-	return Step(Context);
+	return Step(Context, DeltaTime);
 }
 
 void FHawkeyeArcherDrawTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& /*Transition*/) const
@@ -28,7 +28,7 @@ void FHawkeyeArcherDrawTask::ExitState(FStateTreeExecutionContext& Context, cons
 	}
 }
 
-EStateTreeRunStatus FHawkeyeArcherDrawTask::Step(FStateTreeExecutionContext& Context) const
+EStateTreeRunStatus FHawkeyeArcherDrawTask::Step(FStateTreeExecutionContext& Context, float DeltaTime) const
 {
 	AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this));
 	if (!Brain || !IsValid(Brain->GetTarget()))
@@ -48,14 +48,14 @@ EStateTreeRunStatus FHawkeyeArcherDrawTask::Step(FStateTreeExecutionContext& Con
 	// Just loosed: he stands there, bow down, open to a shot back.
 	if (Brain->IsInLooseWindow())
 	{
-		Brain->HoldStillFacingTarget();
+		Brain->HoldStillFacingTarget(DeltaTime);
 		return EStateTreeRunStatus::Running;
 	}
 	if (Brain->StepBackFromTarget() || (Brain->GetMoveStatus() == EPathFollowingStatus::Moving && !bDrawing))
 	{
 		return EStateTreeRunStatus::Running;
 	}
-	Brain->HoldStillFacingTarget();
+	Brain->HoldStillFacingTarget(DeltaTime);
 	const FVector Aim = Brain->AimBow();
 	const bool bLine = Brain->HasLineToTarget();
 	if (!bDrawing)

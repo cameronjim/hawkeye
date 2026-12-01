@@ -33,14 +33,17 @@ enum class EStimulusKind : uint8
  * Patrol      Calm: PatrolPoints, waiting PatrolWaitSeconds at each
  * Investigate Suspicious: walk to the last stimulus, wait InvestigateSeconds, back to Calm
  * Attack      Alerted, by weapon. Every attack waits for a token from UCombatTokenSubsystem. Fists and Bat
- *             hold a place on a ring MeleeWaitRingDistance round her until granted one, then wind up inside
- *             MeleeEngageRange, close to MeleeCloseDistance, and back off after MeleeSwingsBeforeBackOff
- *             swings. The gunner fires 3-shot bursts after a 0.8 s telegraph and ducks into cover after a
- *             burst or when aimed at. The archer draws for 1.2 s and looses with lead at the chest.
+ *             hold a place on a ring MeleeWaitRingDistance round her until granted one (or hold their ground
+ *             facing her while she presses them), then wind up inside MeleeEngageRange, close to
+ *             MeleeCloseDistance, and back off after MeleeSwingsBeforeBackOff swings. The gunner fires 3-shot
+ *             bursts after a 0.8 s telegraph and ducks into cover after a burst or when aimed at; pressed, or
+ *             with her inside CloseQuartersRange, he pistol-whips her instead. The archer draws for 1.2 s and
+ *             looses with lead at the chest.
  * Cover       the gunner at a cover point (EQS_CoverPoints, or a C++ ring of candidates): hides, peeks for
  *             a burst, and relocates every RelocateSeconds.
- * Reposition  the gunner backing off to RetreatToDistance when she is inside RetreatTriggerDistance;
- *             the archer zipping to another roof's grapple anchor when she is inside ArcherCloseRange.
+ * Reposition  the gunner backing off to RetreatToDistance, facing her, when she is inside
+ *             RetreatTriggerDistance and he has had his say; the archer zipping to another roof's grapple
+ *             anchor when she is inside ArcherCloseRange.
  *
  * Alerted drops to Suspicious after LoseTargetSeconds with no perception. Going Alerted tells the
  * squad: after SquadAlertDelay, thugs within SquadAlertRadius with a line of sight to him turn
@@ -123,13 +126,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
 	float RelocateSeconds = 6.f;
 
-	/** She closes inside this and he backs off, cm. */
+	/** She inside this crowds him: once he has had his say (and she is not pressing him) he backs off, cm. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
 	float RetreatTriggerDistance = 300.f;
 
-	/** Where he backs off to, cm from her. */
+	/** Where he backs off to, cm from her (600 until 2026-12-01). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
-	float RetreatToDistance = 600.f;
+	float RetreatToDistance = 450.f;
+
+	/** She inside this (or pressing him) and he fights her hand to hand with the pistol whip, cm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
+	float CloseQuartersRange = 180.f;
+
+	/** After a pistol whip ends (or a stagger cancels it), this long before the next, seconds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
+	float PistolWhipCooldownSeconds = 1.5f;
 
 	/** The longest a retreat lasts, arrived or not, seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Gunner", meta = (ClampMin = "0.0"))
@@ -219,21 +230,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "0.0"))
 	float MeleeCooldownSeconds = 1.2f;
 
-	/** Swings in a row before he steps back. */
+	/** Swings in a row before he steps back (2 until 2026-12-01). A stagger starts the count again. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "1"))
-	int32 MeleeSwingsBeforeBackOff = 2;
+	int32 MeleeSwingsBeforeBackOff = 3;
 
-	/** How far he steps back after MeleeSwingsBeforeBackOff swings, cm. */
+	/** How far he steps back after MeleeSwingsBeforeBackOff swings, facing her, cm (200 until 2026-12-01). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "0.0"))
-	float MeleeBackOffDistance = 200.f;
+	float MeleeBackOffDistance = 120.f;
 
 	/** The longest a back-off lasts before he comes again, arrived or not. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "0.0"))
 	float MeleeBackOffMaxSeconds = 1.5f;
 
-	/** Without an attack token he waits on a ring this far from her, centre to centre, cm. */
+	/** Without an attack token he waits on a ring this far from her, centre to centre, cm (300 until 2026-12-01). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "0.0"))
-	float MeleeWaitRingDistance = 300.f;
+	float MeleeWaitRingDistance = 220.f;
 
 	/**
 	 * Places on the waiting ring are at least this far apart round her, degrees: 70 (40 before the group pass), wider
@@ -253,6 +264,20 @@ public:
 	/** Granted a token, he gives it back if his swing has not started in this long (she ran), seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Melee", meta = (ClampMin = "0.0"))
 	float MeleeStepInMaxSeconds = 1.5f;
+
+	// --- Staying in the fight (gameplay-semantics.md, "Staying in the fight") ---------------------------
+
+	/** He is pressed while his target has hit him within this many seconds (and is within PressedRadius). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Fight", meta = (ClampMin = "0.0"))
+	float PressedMemorySeconds = 1.5f;
+
+	/** He is pressed only while the target who hit him is this close, cm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Fight", meta = (ClampMin = "0.0"))
+	float PressedRadius = 250.f;
+
+	/** How fast he turns to face his target when stopped or back-pedalling, degrees a second: a turn, never a snap. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Fight", meta = (ClampMin = "1.0"))
+	float CombatTurnRateDegreesPerSecond = 540.f;
 
 	/** A downed target is circled at this distance, cm: nothing new is started on her (a swing under way finishes). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Behaviour", meta = (ClampMin = "0.0"))
@@ -396,9 +421,27 @@ public:
 	/** True for a character crouched inside a smoke cloud: undetectable by sight or sound. */
 	static bool IsHiddenInSmoke(const AActor* Actor);
 
-	/** Any hit that cost him health: a burst or a draw in progress is broken. The thug calls it. */
+	/**
+	 * Any hit that cost him health: a burst or a draw in progress is broken, and a hit from his target is remembered
+	 * (EThugSense::Pressed). The thug calls it.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Thug")
 	void NotifyDamaged(AActor* By);
+
+	/** A hit from By reached his damage path (a stagger included): remembered when By is his target, for Pressed. */
+	void NotifyHitBy(AActor* By);
+
+	/**
+	 * He was staggered (or knocked down): the swing count toward the back-off starts again, and a swing the blow
+	 * cancelled (CancelledSwing, NAME_None for none) starts its cooldown as a finished one would. The thug calls it.
+	 */
+	void NotifyStaggered(AActor* By, FName CancelledSwing);
+
+	/** Swings finished since he last stepped back (or was staggered). */
+	int32 GetSwingsSinceBackOff() const { return SwingsSinceBackOff; }
+
+	/** Seconds of the pistol whip's cooldown left. */
+	float GetPistolWhipCooldownRemaining() const { return PistolWhipCooldownRemaining; }
 
 	/** A squad mate went Alerted and can see him: Suspicious toward Location unless he is already Alerted. */
 	UFUNCTION(BlueprintCallable, Category = "Thug|Squad")
@@ -595,17 +638,53 @@ public:
 	static constexpr float ArriveDistance = 90.f;
 
 	/**
-	 * Turns a stopped thug to face ToTarget. Only ever called when he is not moving: while he
-	 * is, the movement component orients him along his own velocity so the walk cycle points the
+	 * Turns a stopped thug to face ToTarget at once. For what is not his target (a noise, a patrol point's look);
+	 * his target is turned to at CombatTurnRateDegreesPerSecond (TurnToward). Only ever called when he is not
+	 * moving: while he is, the movement component orients him along his own velocity so the walk cycle points the
 	 * way he is going.
 	 */
 	static void FaceTarget(APawn* Thug, const FVector& ToTarget);
 
+	/** Yaw CurrentYaw turned toward WantedYaw by at most MaxStepDegrees, the short way round. Pure. */
+	static float StepYawToward(float CurrentYaw, float WantedYaw, float MaxStepDegrees);
+
+	/** Turns him toward Direction (flat) by CombatTurnRateDegreesPerSecond for DeltaSeconds: a turn, never a snap. */
+	void TurnToward(const FVector& Direction, float DeltaSeconds);
+
+	/** TurnToward his target. */
+	void TurnTowardTarget(float DeltaSeconds) { TurnToward(GetToTarget(), DeltaSeconds); }
+
+	/** He faces his target within ToleranceDegrees (flat). False without one. */
+	bool IsFacingTarget(float ToleranceDegrees) const;
+
+	/**
+	 * A swing or a whip starts only when he faces her within this, degrees: the contact plan whiffs a strike that
+	 * starts further round than its MaxTurnDegrees (75 for a thug's), so the wind-up waits for the turn.
+	 */
+	static constexpr float SwingFacingToleranceDegrees = 45.f;
+
 	/** From him to his target, or zero without one. */
 	FVector GetToTarget() const;
 
-	/** Stops and squares up to his target. */
-	void HoldStillFacingTarget();
+	/** Stops and turns toward his target for DeltaSeconds. */
+	void HoldStillFacingTarget(float DeltaSeconds);
+
+	/**
+	 * Pressed: holds his ground turned to her. He steps in only when she is beyond Reach and still inside
+	 * PressedRadius (never out after her), otherwise stands and turns.
+	 */
+	void HoldGroundFacingTarget(float DeltaSeconds, float Reach);
+
+	/** How far his next swing reaches (its Range), cm. */
+	float GetNextSwingReach() const;
+
+	/**
+	 * Back-pedal on: the movement no longer turns him to his path (bOrientRotationToMovement off), so a move away
+	 * keeps him facing the way the caller turns him (TurnTowardTarget). Off gives the movement back its turning.
+	 */
+	void SetBackPedal(bool bOn);
+
+	bool IsBackPedalling() const { return bBackPedal; }
 
 	/** False when he has no patrol points. */
 	bool HasPatrolRoute() const;
@@ -651,6 +730,9 @@ public:
 
 	/** Without a token: to his place on the ring round her (spread from the others waiting), facing her. */
 	void WaitOnRing(float DeltaSeconds, float& RepathRemaining);
+
+	/** The spot CircleTarget last walked him to (his place on the ring, or the stand-off's circle). */
+	FVector GetCircleSpot() const { return CircleSpot; }
 
 	/** The gunner's clocks that run while he fights: the pause between bursts, and the lease on his token mid-burst. */
 	void TickGunnerClocks(float DeltaSeconds);
@@ -742,11 +824,38 @@ public:
 	/** Gives back his token, counts a finished swing and starts the cooldown. */
 	void FinishSwing();
 
-	/** Steps back MeleeBackOffDistance from her. False (and the swing count starts again) with nowhere to stand. */
+	/**
+	 * Steps back MeleeBackOffDistance from her, back-pedalling. False (and the swing count starts again) with nowhere
+	 * to stand. With no navigation system at all (a test world) the goal is used as it is.
+	 */
 	bool StartBackOff();
 
-	/** The back-off is over: the swing count starts again. */
+	/** The back-off is over: the swing count starts again, the back-pedal ends. */
 	void EndBackOff();
+
+	/** Where the last back-off went, and how many he has started. */
+	FVector GetBackOffGoal() const { return BackOffGoal; }
+	int32 GetBackOffsStarted() const { return BackOffsStarted; }
+
+	/** The point Distance further from Target than Thug, on the flat line from her through him. Pure. */
+	static FVector ComputeBackOffGoal(const FVector& Thug, const FVector& Target, float Distance);
+
+	// --- The gunner's pistol whip (gameplay-semantics.md, "Staying in the fight") ----------------------
+
+	/** Counts the pistol whip's cooldown down. */
+	void TickPistolWhipCooldown(float DeltaSeconds);
+
+	/** Off the whip's cooldown, not swinging, and she is inside CloseQuartersRange: may be granted a melee token. */
+	bool IsReadyToWhip(float Distance) const;
+
+	/** True while his melee component swings the pistol whip. */
+	bool IsWhipping() const;
+
+	/** With a melee token: lowers the pistol and starts the whip, its wind-up no shorter than Token's minimum. */
+	bool StartPistolWhip(const FHawkeyeTokenGrant& Token, float Distance);
+
+	/** The whip is over: token back, its cooldown on, and it counts as his say for the back-away. */
+	void FinishPistolWhip();
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
@@ -858,6 +967,27 @@ private:
 	int32 SwingsSinceBackOff = 0;
 	int32 SwingsStarted = 0;
 	float MeleeCooldownRemaining = 0.f;
+	FVector BackOffGoal = FVector::ZeroVector;
+	int32 BackOffsStarted = 0;
+	FVector CircleSpot = FVector::ZeroVector;
+
+	/** Staying in the fight: who last hit him and when (world seconds), and when she came inside his crowd distance. */
+	TWeakObjectPtr<AActor> LastHitBy;
+	double LastHitSeconds = -1000.0;
+	double CrowdedSinceSeconds = -1.0;
+	double LastWhipFinishedSeconds = -1000.0;
+	float PistolWhipCooldownRemaining = 0.f;
+
+	/** Back-pedalling, and what the movement's orient-to-movement was before it. */
+	bool bBackPedal = false;
+	bool bOrientBeforeBackPedal = true;
+
+	/** Keeps CrowdedSinceSeconds: set when she comes inside RetreatTriggerDistance, cleared when she leaves it. Think runs it. */
+	void UpdateCrowdedClock();
+
+	/** The facts behind Pressed and HadHisSay. */
+	bool IsPressed(float Distance) const;
+	bool HasHadHisSay() const;
 
 	/** The pawn's own MaxWalkSpeed, read at possession; the rush speed is laid over it. */
 	float BaseWalkSpeed = 300.f;

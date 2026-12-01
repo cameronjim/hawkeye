@@ -145,8 +145,9 @@ void HawkeyeThugBuilder::AddTopLevel(UStateTreeState& Root)
 	UStateTreeState& Reposition = AddState(Root, HawkeyeThugStates::Reposition, TEXT("Getting room: the gunner backs away, the archer zips to another roof."));
 	EnterWhen(Reposition, { { Engaged } });
 	GoWhen(Reposition, Root, { { Stunned } }, And, High);
-	UStateTreeState& BackAway = AddState(Reposition, HawkeyeThugStates::BackAway, TEXT("She closed inside RetreatTriggerDistance."));
-	EnterWhen(BackAway, { { Gunner }, { Crowded } });
+	UStateTreeState& BackAway = AddState(Reposition, HawkeyeThugStates::BackAway,
+		TEXT("She is inside RetreatTriggerDistance, not pressing him, and he has had his say: back off facing her."));
+	EnterWhen(BackAway, { { Gunner }, { Crowded }, { HadHisSay } });
 	BackAway.AddTask<FHawkeyeGunnerBackAwayTask>();
 	GoWhen(BackAway, Root, { Not(Engaged) }, And);
 	GoOn(BackAway, EStateTreeTransitionTrigger::OnStateCompleted, Root);
@@ -175,8 +176,9 @@ void HawkeyeThugBuilder::AddCover(UStateTreeState& Root)
 	using enum EStateTreeTransitionTrigger;
 
 	UStateTreeState& Cover = AddState(Root, HawkeyeThugStates::Cover, TEXT("The gunner holds a cover point."));
-	EnterWhen(Cover, { { Engaged }, { Gunner }, { HasCover }, Not(TargetDown) });
-	GoWhen(Cover, Root, { { Stunned }, Not(Engaged), { Crowded }, { TargetDown } }, Or, EStateTreeTransitionPriority::High);
+	EnterWhen(Cover, { { Engaged }, { Gunner }, { HasCover }, Not(TargetDown), Not(CloseQuarters) });
+	GoWhen(Cover, Root, { { Stunned }, Not(Engaged), { CloseQuarters }, { TargetDown } }, Or, EStateTreeTransitionPriority::High);
+	GoWhen(Cover, Root, { { Crowded }, { HadHisSay } }, And, EStateTreeTransitionPriority::High);
 
 	UStateTreeState& Hide = AddState(Cover, HawkeyeThugStates::Hide, TEXT("To the cover point; hidden CoverHideSeconds."));
 	Hide.AddTask<FHawkeyeGunnerHideTask>();
@@ -212,7 +214,7 @@ void HawkeyeThugBuilder::AddAttack(UStateTreeState& Root, UStateTreeState& Cover
 	EnterWhen(Attack, { { Alerted } });
 	Attack.AddTask<FHawkeyeThugEngageTask>();
 	GoWhen(Attack, Root, { { Stunned }, Not(Alerted) }, Or, High);
-	GoWhen(Attack, Root, { { Engaged }, { Gunner }, { Crowded } }, And, High);
+	GoWhen(Attack, Root, { { Engaged }, { Gunner }, { Crowded }, { HadHisSay } }, And, High);
 	GoWhen(Attack, Root, { { Engaged }, { RoofWanted } }, And, High);
 
 	UStateTreeState& HoldFire = AddState(Attack, HawkeyeThugStates::HoldFire, TEXT("Nothing to shoot at: no body to the noise, or smoke."));
@@ -229,6 +231,11 @@ void HawkeyeThugBuilder::AddAttack(UStateTreeState& Root, UStateTreeState& Cover
 	EnterWhen(GunnerState, { { Gunner } });
 	GunnerState.AddTask<FHawkeyeGunnerStanceTask>();
 	GoWhen(GunnerState, Attack, { Not(Engaged), { TargetDown } }, Or, Medium);
+	UStateTreeState& CloseQuartersState = AddState(GunnerState, HawkeyeThugStates::CloseQuarters,
+		TEXT("Pressed, or she is inside CloseQuartersRange: no burst; hold his ground and pistol-whip her on a melee token."));
+	EnterWhen(CloseQuartersState, { { EThugSense::CloseQuarters } });
+	CloseQuartersState.AddTask<FHawkeyeGunnerCloseQuartersTask>();
+	GoOn(CloseQuartersState, OnStateCompleted, GunnerState);
 	UStateTreeState& Approach = AddState(GunnerState, HawkeyeThugStates::Approach, TEXT("Beyond EngageRange: close in."));
 	EnterWhen(Approach, { { OutOfRange } });
 	Approach.AddTask<FHawkeyeGunnerApproachTask>();
@@ -241,7 +248,8 @@ void HawkeyeThugBuilder::AddAttack(UStateTreeState& Root, UStateTreeState& Cover
 	GoOn(TakeCover, OnStateSucceeded, Cover);
 	GoOn(TakeCover, OnStateFailed, Burst);
 	GoWhen(Burst, GunnerState, { { OutOfRange } }, And);
-	GoWhen(Burst, TakeCover, { { AimedAt }, { CanSearchCover } }, And);
+	GoWhen(Burst, GunnerState, { { EThugSense::CloseQuarters } }, And);
+	GoWhen(Burst, TakeCover, { { AimedAt }, { CanSearchCover }, Not(Crowded) }, And);
 	GoOn(Burst, OnStateCompleted, GunnerState);
 
 	UStateTreeState& ArcherState = AddState(Attack, HawkeyeThugStates::Archer, TEXT("Bow."));
@@ -253,16 +261,25 @@ void HawkeyeThugBuilder::AddAttack(UStateTreeState& Root, UStateTreeState& Cover
 
 	UStateTreeState& Melee = AddState(Attack, HawkeyeThugStates::Melee, TEXT("Fists, bat or shield."));
 	GoWhen(Melee, Attack, { Not(Engaged), { TargetDown } }, Or, Medium);
-	UStateTreeState& BackOff = AddState(Melee, HawkeyeThugStates::BackOff, TEXT("A pair of swings done: step back."));
-	EnterWhen(BackOff, { { BackOffOwed } });
+	UStateTreeState& BackOff = AddState(Melee, HawkeyeThugStates::BackOff,
+		TEXT("MeleeSwingsBeforeBackOff swings done and she is not pressing him: a step back, facing her."));
+	EnterWhen(BackOff, { { BackOffOwed }, Not(EThugSense::Pressed) });
 	BackOff.AddTask<FHawkeyeMeleeBackOffTask>();
+	GoWhen(BackOff, Melee, { { EThugSense::Pressed } }, And);
 	GoOn(BackOff, OnStateCompleted, Melee);
 	UStateTreeState& Swing = AddState(Melee, HawkeyeThugStates::Swing, TEXT("His turn: close, wind up, swing."));
 	EnterWhen(Swing, { { HoldsToken } });
 	Swing.AddTask<FHawkeyeMeleeSwingTask>();
 	GoOn(Swing, OnStateCompleted, Melee);
+	UStateTreeState& PressedState = AddState(Melee, HawkeyeThugStates::Pressed,
+		TEXT("She is hitting him: no walk to the ring; hold his ground facing her and ask for his turn."));
+	EnterWhen(PressedState, { { EThugSense::Pressed } });
+	PressedState.AddTask<FHawkeyeMeleePressedTask>();
+	GoWhen(PressedState, Melee, { Not(EThugSense::Pressed) }, And);
+	GoOn(PressedState, OnStateCompleted, Melee);
 	UStateTreeState& HoldRing = AddState(Melee, HawkeyeThugStates::HoldRing, TEXT("Not his turn: a place on the ring round her."));
 	HoldRing.AddTask<FHawkeyeMeleeHoldRingTask>();
+	GoWhen(HoldRing, Melee, { { EThugSense::Pressed } }, And);
 	GoOn(HoldRing, OnStateCompleted, Melee);
 }
 #endif

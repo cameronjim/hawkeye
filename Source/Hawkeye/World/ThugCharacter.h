@@ -261,6 +261,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Combat")
 	FHawkeyeMeleeAttack HeavySwingAttack;
 
+	/**
+	 * The gunner at close quarters (gameplay-semantics.md, "Staying in the fight"): 10 damage after a 0.5 s telegraphed
+	 * wind-up, 0.6 s to recover, a stagger, parryable, on the fists' strike clip.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Combat")
+	FHawkeyeMeleeAttack PistolWhipAttack;
+
 	// --- Shield (the heavy) -----------------------------------------------------------------------------
 
 	/** Width of the front arc the shield covers, degrees, centred on where he faces. */
@@ -495,6 +502,9 @@ public:
 	/** Seconds of stagger left. */
 	UFUNCTION(BlueprintPure, Category = "Thug")
 	float GetStaggerRemaining() const { return StaggerRemaining; }
+
+	/** Tests: counts the stagger down as Tick does, without the rest of Tick. */
+	void UpdateStaggerForTest(float DeltaSeconds) { StaggerRemaining = FMath::Max(0.f, StaggerRemaining - DeltaSeconds); }
 
 	/**
 	 * Kate's heavy: he goes over (a ragdoll when the mesh can, otherwise only the state), stays down

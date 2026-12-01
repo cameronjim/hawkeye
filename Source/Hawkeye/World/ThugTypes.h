@@ -50,7 +50,10 @@ enum class EThugSense : uint8
 	Archer,
 	/** His target is beyond EngageRange. */
 	OutOfRange,
-	/** His target is inside his comfort distance: RetreatTriggerDistance, or ArcherCloseRange for an archer. */
+	/**
+	 * His target is inside his comfort distance: RetreatTriggerDistance, or ArcherCloseRange for an archer. Never while
+	 * he is Pressed (an archer excepted): she is on him, and he fights.
+	 */
 	Crowded,
 	/** An archer whose relocation is off cooldown and whose bow is free, with her crowding him or beyond ArcherAggroRange. */
 	RoofWanted,
@@ -67,7 +70,16 @@ enum class EThugSense : uint8
 	/** He holds an attack token on his target. */
 	HoldsToken,
 	/** MeleeSwingsBeforeBackOff swings since he last stepped back. */
-	BackOffOwed
+	BackOffOwed,
+	/** His target hit him within PressedMemorySeconds and stands within PressedRadius of him. */
+	Pressed,
+	/** He is Pressed, or his target is inside CloseQuartersRange: a gunner fights her hand to hand. */
+	CloseQuarters,
+	/**
+	 * Since she came inside RetreatTriggerDistance he has finished a pistol whip, or she has been there
+	 * PressedMemorySeconds without hitting him; and no whip or burst is under way. A gunner backs away only after it.
+	 */
+	HadHisSay
 };
 
 /** The names of ST_Thug's states, shared by the builder that writes them and the controller that asks about them. */
@@ -88,6 +100,7 @@ namespace HawkeyeThugStates
 	inline const FName HoldFire(TEXT("HoldFire"));
 	inline const FName StandOff(TEXT("StandOff"));
 	inline const FName Gunner(TEXT("Gunner"));
+	inline const FName CloseQuarters(TEXT("CloseQuarters"));
 	inline const FName Approach(TEXT("Approach"));
 	inline const FName TakeCover(TEXT("TakeCover"));
 	inline const FName Burst(TEXT("Burst"));
@@ -96,6 +109,7 @@ namespace HawkeyeThugStates
 	inline const FName Melee(TEXT("Melee"));
 	inline const FName BackOff(TEXT("BackOff"));
 	inline const FName Swing(TEXT("Swing"));
+	inline const FName Pressed(TEXT("Pressed"));
 	inline const FName HoldRing(TEXT("HoldRing"));
 	inline const FName Investigate(TEXT("Investigate"));
 	inline const FName Patrol(TEXT("Patrol"));

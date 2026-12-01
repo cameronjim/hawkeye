@@ -6,7 +6,8 @@
 
 /**
  * The gunner's tasks in ST_Thug (claude-docs/gameplay-semantics.md, "gunner"): close to EngageRange, a burst after
- * a telegraph, into cover after a burst or when aimed at, peek out for the next, back away when she closes.
+ * a telegraph, into cover after a burst or when aimed at, peek out for the next, a pistol whip when she is on him,
+ * back away facing her once he has had his say.
  */
 
 /** Parent of every state in which he shoots: the pause between bursts runs, and a burst under way keeps its token. */
@@ -85,7 +86,10 @@ struct HAWKEYE_API FHawkeyeGunnerClockInstanceData : public FHawkeyeThugNodeInst
 	float Elapsed = 0.f;
 };
 
-/** She closed inside RetreatTriggerDistance: backs off to RetreatToDistance. Succeeded when far enough, there, or out of time. */
+/**
+ * She closed inside RetreatTriggerDistance and he has had his say: backs off to RetreatToDistance, back-pedalling with
+ * his body turned to her. Succeeded when far enough, there, or out of time.
+ */
 USTRUCT(meta = (DisplayName = "Gunner Back Away", Category = "Hawkeye|Gunner"))
 struct HAWKEYE_API FHawkeyeGunnerBackAwayTask : public FStateTreeTaskCommonBase
 {
@@ -97,6 +101,39 @@ struct HAWKEYE_API FHawkeyeGunnerBackAwayTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
 		const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct HAWKEYE_API FHawkeyeGunnerCloseQuartersInstanceData : public FHawkeyeThugNodeInstanceData
+{
+	GENERATED_BODY()
+
+	/** The whip was under way at the last step: its end is what finishes the task. */
+	UPROPERTY(VisibleAnywhere, Category = "Output")
+	bool bWasWhipping = false;
+};
+
+/**
+ * Pressed, or she is inside CloseQuartersRange (gameplay-semantics.md, "Staying in the fight"): no burst. He holds his
+ * ground turned to her and, with a melee token and facing her, strikes with PistolWhipAttack. Succeeded when a whip
+ * ends (his say is had) or when she is neither pressing him nor inside the range.
+ */
+USTRUCT(meta = (DisplayName = "Gunner Close Quarters", Category = "Hawkeye|Gunner"))
+struct HAWKEYE_API FHawkeyeGunnerCloseQuartersTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FHawkeyeGunnerCloseQuartersInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
+		const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+private:
+	EStateTreeRunStatus Step(FStateTreeExecutionContext& Context, float DeltaTime) const;
 };
 
 /**

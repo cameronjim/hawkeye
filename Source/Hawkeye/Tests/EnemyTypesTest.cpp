@@ -3,7 +3,9 @@
 #include "Combat/BowComponent.h"
 #include "Combat/BowDefinition.h"
 #include "Combat/HealthComponent.h"
+#include "Combat/MeleeComponent.h"
 #include "Combat/WeaponComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "EngineUtils.h"
 #include "EnvironmentQuery/EnvQuery.h"
 #include "Misc/AutomationTest.h"
@@ -235,11 +237,14 @@ bool FHawkeyeGunnerRetreat::RunTest(const FString& Parameters)
 	using namespace HawkeyeEnemyTest;
 	FVector Goal;
 	TestFalse(TEXT("At 300 cm, no retreat"),
-		AThugAIController::ComputeRetreatGoal(FVector(300.f, 0.f, 0.f), FVector::ZeroVector, 300.f, 600.f, Goal));
+		AThugAIController::ComputeRetreatGoal(FVector(300.f, 0.f, 0.f), FVector::ZeroVector, 300.f, 450.f, Goal));
 	TestTrue(TEXT("At 200 cm, retreat"),
-		AThugAIController::ComputeRetreatGoal(FVector(200.f, 0.f, 0.f), FVector::ZeroVector, 300.f, 600.f, Goal));
-	TestTrue(TEXT("To 600 cm from her, away along the same line"), Goal.Equals(FVector(600.f, 0.f, 0.f), 0.1f));
+		AThugAIController::ComputeRetreatGoal(FVector(200.f, 0.f, 0.f), FVector::ZeroVector, 300.f, 450.f, Goal));
+	TestTrue(TEXT("To 450 cm from her, away along the same line"), Goal.Equals(FVector(450.f, 0.f, 0.f), 0.1f));
 
+	// 200 cm: inside his crowd distance, outside close quarters, and she does not hit him. He does not walk off at once
+	// (since 2026-12-01, gameplay-semantics.md, "Staying in the fight"): he has his say first, PressedMemorySeconds of her
+	// standing there, then backs off to 450 cm (600 before).
 	FHawkeyeTestWorld TestWorld;
 	AThugCharacter* Gunner = nullptr;
 	AThugAIController* Brain = SpawnThug(TestWorld, FVector(200.f, 0.f, 0.f), EThugWeapon::Pistol, Gunner);
@@ -249,18 +254,229 @@ bool FHawkeyeGunnerRetreat::RunTest(const FString& Parameters)
 		AddError(TEXT("Could not spawn the gunner and Kate."));
 		return false;
 	}
+	Kate->GetHealthComponent()->SetInvulnerable(true);
+	TestEqual(TEXT("He backs off to 450 cm"), Brain->RetreatToDistance, 450.f);
 	Alert(Brain, Kate);
-	ThinkThug(Brain, 0.25f);
-	TestEqual(TEXT("She is inside 300 cm: Reposition"), Brain->GetMode(), EThugMode::Reposition);
-	TestTrue(TEXT("He backs off"), Brain->IsRetreating());
-	TestEqual(TEXT("To 600 cm from her"), static_cast<float>(FVector::Dist2D(Brain->GetRetreatGoal(), Kate->GetActorLocation())), 600.f, 1.f);
+	TestWorld.AdvanceClock(1.f);
+	float Clock = 0.f;
+	float RetreatAt = -1.f;
+	for (int32 Step = 0; Step < 16 && RetreatAt < 0.f; ++Step)
+	{
+		Clock += 0.25f;
+		Gunner->GetWeaponComponent()->SetTestTimeSeconds(Clock);
+		TestWorld.AdvanceClock(0.25f);
+		ThinkThug(Brain, 0.25f);
+		RetreatAt = Brain->IsRetreating() ? Clock : -1.f;
+	}
+	AddInfo(FString::Printf(TEXT("He backed away %.2f s after she was inside 300 cm."), RetreatAt));
+	if (!TestTrue(TEXT("He backs off in the end"), RetreatAt > 0.f))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Not before PressedMemorySeconds of her standing there unhit"), RetreatAt >= Brain->PressedMemorySeconds);
+	TestEqual(TEXT("Reposition"), Brain->GetMode(), EThugMode::Reposition);
+	TestEqual(TEXT("To 450 cm from her"), static_cast<float>(FVector::Dist2D(Brain->GetRetreatGoal(), Kate->GetActorLocation())), 450.f, 1.f);
 	TestFalse(TEXT("No telegraph while backing off"), Brain->IsTelegraphing());
+	TestTrue(TEXT("Back-pedalling: facing her, not his path"), Brain->IsBackPedalling());
 
-	Gunner->SetActorLocation(FVector(580.f, 0.f, 0.f));
+	Gunner->SetActorLocation(FVector(430.f, 0.f, 0.f));
 	ThinkThug(Brain, 0.25f);
-	TestFalse(TEXT("At 580 cm he is done"), Brain->IsRetreating());
+	TestFalse(TEXT("At 430 cm he is done"), Brain->IsRetreating());
+	TestFalse(TEXT("And no longer back-pedalling"), Brain->IsBackPedalling());
 	ThinkThug(Brain, 0.25f);
 	TestEqual(TEXT("And back to the fight"), Brain->GetMode(), EThugMode::Attack);
+	return true;
+}
+
+namespace HawkeyeEnemyTest
+{
+	/** What a gunner did while a close-quarters test stepped him. */
+	struct FCloseQuartersLog
+	{
+		TSet<FName> Leaves;
+		bool bTelegraphedWhip = false;
+		bool bFiredOrRaised = false;
+		float WhipLandedAt = -1.f;
+		float WhipEndedAt = -1.f;
+		float RetreatAt = -1.f;
+		bool bBackPedalled = false;
+	};
+
+	/** Steps the world's clock, his stagger, think, tree, swing and pistol by 0.05 s for Seconds (or until he backs away). */
+	static FCloseQuartersLog StepGunner(const FHawkeyeTestWorld& TestWorld, AThugAIController* Brain, const AHawkeyeCharacter* Kate,
+		float Seconds, bool bUntilRetreat, float& Clock)
+	{
+		FCloseQuartersLog Log;
+		AThugCharacter* Gunner = Brain->GetThug();
+		const float StartHealth = Kate->GetHealthComponent()->GetCurrentHealth();
+		bool bWasWhipping = false;
+		const float Dt = 0.05f;
+		for (float Elapsed = 0.f; Elapsed < Seconds; Elapsed += Dt)
+		{
+			Clock += Dt;
+			TestWorld.AdvanceClock(Dt);
+			Gunner->GetWeaponComponent()->SetTestTimeSeconds(Clock);
+			Gunner->UpdateStaggerForTest(Dt);
+			ThinkThug(Brain, Dt);
+			Gunner->GetMeleeComponent()->AdvanceAttack(Dt);
+			const TArray<FName> Path = Brain->GetActiveStatePath();
+			Log.Leaves.Add(Path.IsEmpty() ? NAME_None : Path.Last());
+			const bool bWhipping = Brain->IsWhipping();
+			Log.bTelegraphedWhip |= bWhipping && Gunner->GetMeleeComponent()->IsWindingUp();
+			Log.bFiredOrRaised |= Brain->IsBursting() || Gunner->IsWeaponRaised();
+			if (Log.WhipLandedAt < 0.f && Kate->GetHealthComponent()->GetCurrentHealth() < StartHealth)
+			{
+				Log.WhipLandedAt = Elapsed;
+			}
+			if (bWasWhipping && !bWhipping && Log.WhipEndedAt < 0.f)
+			{
+				Log.WhipEndedAt = Elapsed;
+			}
+			bWasWhipping = bWhipping;
+			if (Brain->IsRetreating() && Log.RetreatAt < 0.f)
+			{
+				Log.RetreatAt = Elapsed;
+				Log.bBackPedalled = Brain->IsBackPedalling() && !Gunner->GetCharacterMovement()->bOrientRotationToMovement;
+			}
+			if (bUntilRetreat && Log.RetreatAt >= 0.f)
+			{
+				break;
+			}
+		}
+		return Log;
+	}
+
+	static FString Describe(const TSet<FName>& Leaves)
+	{
+		return FString::JoinBy(Leaves, TEXT(", "), [](const FName& Name) { return Name.ToString(); });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeGunnerCloseQuartersPressed, "Hawkeye.Gunner.CloseQuartersWhenPressed", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeGunnerCloseQuartersPressed::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Gunner = nullptr;
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(130.f, 0.f, 0.f), EThugWeapon::Pistol, Gunner);
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the gunner and Kate."));
+		return false;
+	}
+	TestEqual(TEXT("Close quarters inside 180 cm"), Brain->CloseQuartersRange, 180.f);
+	TestEqual(TEXT("The whip: 10 damage"), Gunner->PistolWhipAttack.Damage, 10.f);
+	TestEqual(TEXT("After a 0.5 s wind-up"), Gunner->PistolWhipAttack.WindupSeconds, 0.5f);
+	TestFalse(TEXT("Parryable"), Gunner->PistolWhipAttack.bUnblockable);
+	TestFalse(TEXT("No knockdown"), Gunner->PistolWhipAttack.bKnockdown);
+	TestTrue(TEXT("A stagger"), Gunner->PistolWhipAttack.bStagger);
+	Gunner->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	Brain->LoseTargetSeconds = 1000.f;
+	Kate->GetHealthComponent()->SetMaxHealth(100.f, true);
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+
+	// She hits him: pressed, so not crowded, and no back-away.
+	Gunner->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("Pressed"), Brain->Senses(EThugSense::Pressed));
+	TestFalse(TEXT("A pressed gunner is not crowded"), Brain->Senses(EThugSense::Crowded));
+	TestTrue(TEXT("He is in close quarters"), Brain->Senses(EThugSense::CloseQuarters));
+	float Clock = 0.f;
+	const FCloseQuartersLog Log = StepGunner(TestWorld, Brain, Kate, Brain->PressedMemorySeconds, /*bUntilRetreat=*/false, Clock);
+	AddInfo(FString::Printf(TEXT("Leaves: %s; whip landed %.2f s, ended %.2f s after her hit."), *Describe(Log.Leaves),
+		Log.WhipLandedAt, Log.WhipEndedAt));
+	TestTrue(TEXT("He fights in CloseQuarters"), Log.Leaves.Contains(HawkeyeThugStates::CloseQuarters));
+	TestFalse(TEXT("And never backs away while she presses him"), Log.Leaves.Contains(HawkeyeThugStates::BackAway));
+	TestTrue(TEXT("The whip is telegraphed (a wind-up)"), Log.bTelegraphedWhip);
+	TestTrue(TEXT("And lands"), Log.WhipLandedAt >= 0.f);
+	TestEqual(TEXT("For 10, through her health"), Kate->GetHealthComponent()->GetCurrentHealth(), 90.f, 0.01f);
+	TestFalse(TEXT("No burst, the pistol never raised to fire, in close quarters"), Log.bFiredOrRaised);
+	TestEqual(TEXT("The pistol is still full"), Gunner->GetWeaponComponent()->CurrentAmmo, 12);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeGunnerCloseQuartersThenBack, "Hawkeye.Gunner.CloseQuartersThenBackAway", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeGunnerCloseQuartersThenBack::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Gunner = nullptr;
+	// 130 cm from her with his back to her: crowded, not pressed.
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(130.f, 0.f, 0.f), EThugWeapon::Pistol, Gunner);
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the gunner and Kate."));
+		return false;
+	}
+	Brain->LoseTargetSeconds = 1000.f;
+	Kate->GetHealthComponent()->SetMaxHealth(100.f, true);
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+	float Clock = 0.f;
+	const FCloseQuartersLog Log = StepGunner(TestWorld, Brain, Kate, 4.f, /*bUntilRetreat=*/true, Clock);
+	AddInfo(FString::Printf(TEXT("Leaves: %s; whip landed %.2f s, ended %.2f s; backed away at %.2f s."), *Describe(Log.Leaves),
+		Log.WhipLandedAt, Log.WhipEndedAt, Log.RetreatAt));
+	TestFalse(TEXT("Not pressed: she never hit him"), Brain->Senses(EThugSense::Pressed));
+	TestTrue(TEXT("He turned round and whipped her first"), Log.WhipLandedAt >= 0.f && Log.WhipEndedAt >= 0.f);
+	if (!TestTrue(TEXT("Then backed away"), Log.RetreatAt >= 0.f))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Only after the whip was over"), Log.RetreatAt >= Log.WhipEndedAt);
+	TestFalse(TEXT("No burst at arm's length"), Log.bFiredOrRaised);
+	TestTrue(TEXT("Back-pedalling as he goes"), Log.bBackPedalled);
+	TestEqual(TEXT("To 450 cm from her"), static_cast<float>(FVector::Dist2D(Brain->GetRetreatGoal(), Kate->GetActorLocation())), 450.f, 1.f);
+
+	// Turned off his line (a walk would turn a thug to his path), he keeps turning back to her while he goes.
+	Gunner->SetActorRotation(FRotator(0.f, 0.f, 0.f));
+	for (int32 Step = 0; Step < 8 && Brain->IsRetreating(); ++Step)
+	{
+		Clock += 0.05f;
+		TestWorld.AdvanceClock(0.05f);
+		ThinkThug(Brain, 0.05f);
+	}
+	TestTrue(TEXT("Still backing away"), Brain->IsRetreating());
+	const FVector To = (Kate->GetActorLocation() - Gunner->GetActorLocation()).GetSafeNormal2D();
+	TestTrue(TEXT("Facing her as he goes"),
+		FMath::Abs(FMath::FindDeltaAngleDegrees(Gunner->GetActorRotation().Yaw, To.Rotation().Yaw)) <= 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeGunnerWhipCancelled, "Hawkeye.Gunner.CloseQuartersWhipCancelled", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeGunnerWhipCancelled::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Gunner = nullptr;
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(130.f, 0.f, 0.f), EThugWeapon::Pistol, Gunner);
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the gunner and Kate."));
+		return false;
+	}
+	Gunner->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	Brain->LoseTargetSeconds = 1000.f;
+	Kate->GetHealthComponent()->SetInvulnerable(true);
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+	float Clock = 0.f;
+	for (int32 Step = 0; Step < 30 && !Brain->IsWhipping(); ++Step)
+	{
+		StepGunner(TestWorld, Brain, Kate, 0.05f, false, Clock);
+	}
+	if (!TestTrue(TEXT("He winds up a whip"), Brain->IsWhipping()))
+	{
+		return false;
+	}
+	Gunner->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("Her punch cuts it short"), Brain->IsWhipping());
+	TestEqual(TEXT("And it costs the whip's cooldown"), Brain->GetPistolWhipCooldownRemaining(), Brain->PistolWhipCooldownSeconds);
 	return true;
 }
 

@@ -789,6 +789,7 @@ void AThugAIController::NotifyDamaged(AActor* By)
 	{
 		return;
 	}
+	NotifyHitBy(By);
 	if (Burst.IsActive())
 	{
 		CancelBurst(*FString::Printf(TEXT("hit by %s"), *GetNameSafe(By)));
@@ -797,6 +798,48 @@ void AThugAIController::NotifyDamaged(AActor* By)
 	{
 		CancelArcherDraw(*FString::Printf(TEXT("hit by %s"), *GetNameSafe(By)));
 	}
+}
+
+void AThugAIController::NotifyHitBy(AActor* By)
+{
+	// A controller's hit is its pawn's. Who it was is kept as it is: Pressed asks whether it was his target, so a
+	// hit that also makes her his target (AlertTo, after this) counts, and Clint's never does while she is it.
+	if (const AController* ByController = Cast<AController>(By))
+	{
+		By = ByController->GetPawn();
+	}
+	if (!By || By == GetPawn())
+	{
+		return;
+	}
+	LastHitBy = By;
+	LastHitSeconds = GetNowSeconds();
+}
+
+void AThugAIController::NotifyStaggered(AActor* By, FName CancelledSwing)
+{
+	const AThugCharacter* Thug = GetThug();
+	if (!Thug)
+	{
+		return;
+	}
+	// A hit thug never comes out of it into a back-off: the count toward it starts again.
+	SwingsSinceBackOff = 0;
+	if (CancelledSwing.IsNone())
+	{
+		return;
+	}
+	// The swing it cut short costs him what a finished one would.
+	if (CancelledSwing == Thug->PistolWhipAttack.Name && Thug->IsGunner())
+	{
+		PistolWhipCooldownRemaining = PistolWhipCooldownSeconds;
+	}
+	else
+	{
+		MeleeCooldownRemaining = MeleeCooldownSeconds;
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: %s swing cut short by %s; cooldown on, swing count reset."), *Thug->GetName(),
+		*CancelledSwing.ToString(), *GetNameSafe(By));
 }
 
 // --- Think -----------------------------------------------------------------------------------------
@@ -818,6 +861,7 @@ void AThugAIController::Think(float DeltaSeconds)
 		}
 	}
 	UpdateSquadAlert(DeltaSeconds);
+	UpdateCrowdedClock();
 
 	AThugCharacter* Thug = GetThug();
 	if (!Thug || Senses(EThugSense::Stunned))
@@ -895,7 +939,8 @@ bool AThugAIController::Senses(EThugSense Sense) const
 	case EThugSense::OutOfRange:
 		return Distance > EngageRange;
 	case EThugSense::Crowded:
-		return Distance < (Thug->IsArcher() ? ArcherCloseRange : RetreatTriggerDistance);
+		// She is on him and hitting him: that is a fight, not a crowd (gameplay-semantics.md, "Staying in the fight").
+		return Thug->IsArcher() ? Distance < ArcherCloseRange : Distance < RetreatTriggerDistance && !IsPressed(Distance);
 	case EThugSense::RoofWanted:
 		return Thug->IsArcher() && CanArcherRelocate() && (Distance < ArcherCloseRange || Distance > ArcherAggroRange);
 	case EThugSense::AimedAt:
@@ -915,8 +960,55 @@ bool AThugAIController::Senses(EThugSense Sense) const
 	}
 	case EThugSense::BackOffOwed:
 		return SwingsSinceBackOff >= MeleeSwingsBeforeBackOff;
+	case EThugSense::Pressed:
+		return IsPressed(Distance);
+	case EThugSense::CloseQuarters:
+		return Distance < CloseQuartersRange || IsPressed(Distance);
+	case EThugSense::HadHisSay:
+		return HasHadHisSay();
 	}
 	return false;
+}
+
+bool AThugAIController::IsPressed(float Distance) const
+{
+	return IsValid(TargetActor) && LastHitBy.Get() == TargetActor && Distance <= PressedRadius
+		&& GetNowSeconds() - LastHitSeconds <= PressedMemorySeconds;
+}
+
+bool AThugAIController::HasHadHisSay() const
+{
+	if (CrowdedSinceSeconds < 0.0)
+	{
+		return false;
+	}
+	// Never mid-attack: a whip or a burst under way is his say still being had.
+	const AThugCharacter* Thug = GetThug();
+	const UMeleeComponent* Melee = Thug ? Thug->GetMeleeComponent() : nullptr;
+	if ((Melee && Melee->IsAttacking()) || Burst.IsActive())
+	{
+		return false;
+	}
+	if (LastWhipFinishedSeconds >= CrowdedSinceSeconds)
+	{
+		return true;
+	}
+	// Or she has stood there that long without hitting him.
+	const double LastHitByHer = IsValid(TargetActor) && LastHitBy.Get() == TargetActor ? LastHitSeconds : -1000.0;
+	return GetNowSeconds() - FMath::Max(CrowdedSinceSeconds, LastHitByHer) >= PressedMemorySeconds;
+}
+
+void AThugAIController::UpdateCrowdedClock()
+{
+	const bool bInside = IsValid(TargetActor) && GetPawn() && GetToTarget().Size2D() < RetreatTriggerDistance;
+	if (!bInside)
+	{
+		CrowdedSinceSeconds = -1.0;
+	}
+	else if (CrowdedSinceSeconds < 0.0)
+	{
+		CrowdedSinceSeconds = GetNowSeconds();
+	}
 }
 
 // --- Calm and Suspicious ---------------------------------------------------------------------------
@@ -1084,10 +1176,90 @@ FVector AThugAIController::GetToTarget() const
 	return Me && IsValid(TargetActor) ? TargetActor->GetActorLocation() - Me->GetActorLocation() : FVector::ZeroVector;
 }
 
-void AThugAIController::HoldStillFacingTarget()
+void AThugAIController::HoldStillFacingTarget(float DeltaSeconds)
 {
 	StopMovement();
-	FaceTarget(GetPawn(), GetToTarget());
+	TurnTowardTarget(DeltaSeconds);
+}
+
+void AThugAIController::HoldGroundFacingTarget(float DeltaSeconds, float Reach)
+{
+	const float Distance = GetToTarget().Size2D();
+	if (IsValid(TargetActor) && Distance > Reach && Distance <= PressedRadius)
+	{
+		// A step in to where his blow reaches her; never after her past PressedRadius.
+		RequestMoveToActor(TargetActor, /*AcceptanceRadius=*/Reach * 0.6f);
+		if (GetMoveStatus() != EPathFollowingStatus::Moving)
+		{
+			TurnTowardTarget(DeltaSeconds);
+		}
+		return;
+	}
+	HoldStillFacingTarget(DeltaSeconds);
+}
+
+float AThugAIController::GetNextSwingReach() const
+{
+	const AThugCharacter* Thug = GetThug();
+	return Thug ? Thug->GetMeleeAttack(SwingsStarted).Range : MeleeCloseDistance;
+}
+
+float AThugAIController::StepYawToward(float CurrentYaw, float WantedYaw, float MaxStepDegrees)
+{
+	const float Delta = FMath::FindDeltaAngleDegrees(CurrentYaw, WantedYaw);
+	const float Step = FMath::Clamp(Delta, -FMath::Max(MaxStepDegrees, 0.f), FMath::Max(MaxStepDegrees, 0.f));
+	return FRotator::NormalizeAxis(CurrentYaw + Step);
+}
+
+void AThugAIController::TurnToward(const FVector& Direction, float DeltaSeconds)
+{
+	APawn* Me = GetPawn();
+	const FVector Flat = Direction.GetSafeNormal2D();
+	if (!Me || Flat.IsNearlyZero() || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+	// Yaw only, at the combat turn rate: a thug turns to her, he does not snap round (or lean over to shoot down).
+	const float Yaw = StepYawToward(Me->GetActorRotation().Yaw, Flat.Rotation().Yaw, CombatTurnRateDegreesPerSecond * DeltaSeconds);
+	Me->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+}
+
+bool AThugAIController::IsFacingTarget(float ToleranceDegrees) const
+{
+	const APawn* Me = GetPawn();
+	const FVector To = GetToTarget().GetSafeNormal2D();
+	if (!Me || To.IsNearlyZero())
+	{
+		return false;
+	}
+	const FVector Forward = Me->GetActorForwardVector().GetSafeNormal2D();
+	return FVector::DotProduct(Forward, To) >= FMath::Cos(FMath::DegreesToRadians(ToleranceDegrees));
+}
+
+void AThugAIController::SetBackPedal(bool bOn)
+{
+	AThugCharacter* Thug = GetThug();
+	UCharacterMovementComponent* Movement = Thug ? Thug->GetCharacterMovement() : nullptr;
+	if (bOn == bBackPedal)
+	{
+		return;
+	}
+	bBackPedal = bOn;
+	if (!Movement)
+	{
+		return;
+	}
+	// Short moves away from her are back-pedals: the body is held toward her, not turned along the path (step clips
+	// for them are phase C6 of docs/research/PLAN_COMBAT.md).
+	if (bOn)
+	{
+		bOrientBeforeBackPedal = Movement->bOrientRotationToMovement;
+		Movement->bOrientRotationToMovement = false;
+	}
+	else
+	{
+		Movement->bOrientRotationToMovement = bOrientBeforeBackPedal;
+	}
 }
 
 void AThugAIController::AimAtTarget()
@@ -1314,8 +1486,10 @@ bool AThugAIController::BeginBackAway()
 	CancelBurst(TEXT("backing off"));
 	bHasCover = false;
 	RetreatGoal = Goal;
+	// Facing her as he goes: a step back to make room, not a walk away (gameplay-semantics.md, "Staying in the fight").
+	SetBackPedal(true);
 	RequestMoveToLocation(RetreatGoal, 40.f);
-	UE_LOG(LogHawkeye, Log, TEXT("%s: %s closed to %.0f cm; backs off to %.0f cm (%s)."), *Thug->GetName(),
+	UE_LOG(LogHawkeye, Log, TEXT("%s: %s closed to %.0f cm; backs off to %.0f cm, facing her (%s)."), *Thug->GetName(),
 		*GetNameSafe(TargetActor), FVector::Dist2D(Player, Thug->GetActorLocation()), RetreatToDistance,
 		*RetreatGoal.ToCompactString());
 	return true;
@@ -1326,6 +1500,7 @@ bool AThugAIController::FinishBackAway(float Elapsed)
 	const AThugCharacter* Thug = GetThug();
 	if (!Thug || !IsValid(TargetActor))
 	{
+		SetBackPedal(false);
 		return true;
 	}
 	const float Distance = FVector::Dist2D(TargetActor->GetActorLocation(), Thug->GetActorLocation());
@@ -1335,6 +1510,7 @@ bool AThugAIController::FinishBackAway(float Elapsed)
 		return false;
 	}
 	StopMovement();
+	SetBackPedal(false);
 	UE_LOG(LogHawkeye, Log, TEXT("%s: done backing off, %.0f cm from %s."), *Thug->GetName(), Distance,
 		*GetNameSafe(TargetActor));
 	return true;
@@ -1939,10 +2115,11 @@ void AThugAIController::CircleTarget(float DeltaSeconds, float Radius, float Slo
 	}
 	if (GetMoveStatus() != EPathFollowingStatus::Moving)
 	{
-		FaceTarget(Me, GetToTarget());
+		TurnTowardTarget(DeltaSeconds);
 	}
 	RepathRemaining -= DeltaSeconds;
 	const FVector Spot = TargetActor->GetActorLocation() + FRotator(0.f, SlotYaw, 0.f).Vector() * Radius;
+	CircleSpot = Spot;
 	if (RepathRemaining > 0.f || FVector::Dist2D(Me->GetActorLocation(), Spot) <= ArriveDistance)
 	{
 		return;
@@ -1966,26 +2143,96 @@ bool AThugAIController::StartBackOff()
 	{
 		return false;
 	}
-	// Only somewhere he can stand: a step back on a roof may be into the parapet. Without a spot
-	// he simply comes again after the cooldown.
-	const FVector Away = -GetToTarget().GetSafeNormal2D();
-	FNavLocation Spot;
-	const UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
-	if (!NavSystem || !NavSystem->ProjectPointToNavigation(
-			Thug->GetActorLocation() + Away * MeleeBackOffDistance, Spot, FVector(50.f, 50.f, 150.f)))
+	if (!IsValid(TargetActor))
 	{
 		EndBackOff();
 		return false;
 	}
-	RequestMoveToLocation(Spot.Location, /*AcceptanceRadius=*/30.f);
-	UE_LOG(LogHawkeye, Log, TEXT("%s: backs off %.0f cm after %d swings."), *Thug->GetName(),
-		MeleeBackOffDistance, SwingsSinceBackOff);
+	// Only somewhere he can stand: a step back on a roof may be into the parapet. Without a spot
+	// he simply comes again after the cooldown. A world with no navigation at all (a test's) takes the goal as it is.
+	FVector Goal = ComputeBackOffGoal(Thug->GetActorLocation(), TargetActor->GetActorLocation(), MeleeBackOffDistance);
+	FNavLocation Spot;
+	const UNavigationSystemV1* NavSystem = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (NavSystem)
+	{
+		if (!NavSystem->ProjectPointToNavigation(Goal, Spot, FVector(50.f, 50.f, 150.f)))
+		{
+			EndBackOff();
+			return false;
+		}
+		Goal = Spot.Location;
+	}
+	BackOffGoal = Goal;
+	++BackOffsStarted;
+	SetBackPedal(true);
+	RequestMoveToLocation(Goal, /*AcceptanceRadius=*/30.f);
+	UE_LOG(LogHawkeye, Log, TEXT("%s: backs off %.0f cm after %d swings, facing %s."), *Thug->GetName(),
+		MeleeBackOffDistance, SwingsSinceBackOff, *GetNameSafe(TargetActor));
 	return true;
 }
 
 void AThugAIController::EndBackOff()
 {
 	SwingsSinceBackOff = 0;
+	SetBackPedal(false);
+}
+
+FVector AThugAIController::ComputeBackOffGoal(const FVector& Thug, const FVector& Target, float Distance)
+{
+	FVector Away = (Thug - Target).GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = FVector::ForwardVector;
+	}
+	return Thug + Away * Distance;
+}
+
+// --- The gunner's pistol whip ------------------------------------------------------------------------
+
+void AThugAIController::TickPistolWhipCooldown(float DeltaSeconds)
+{
+	PistolWhipCooldownRemaining = FMath::Max(0.f, PistolWhipCooldownRemaining - DeltaSeconds);
+}
+
+bool AThugAIController::IsReadyToWhip(float Distance) const
+{
+	const AThugCharacter* Thug = GetThug();
+	const UMeleeComponent* Melee = Thug ? Thug->GetMeleeComponent() : nullptr;
+	return Melee && !Melee->IsAttacking() && PistolWhipCooldownRemaining <= 0.f && Distance <= CloseQuartersRange;
+}
+
+bool AThugAIController::IsWhipping() const
+{
+	const AThugCharacter* Thug = GetThug();
+	const UMeleeComponent* Melee = Thug ? Thug->GetMeleeComponent() : nullptr;
+	return Melee && Melee->IsAttacking() && Melee->GetCurrentAttack().Name == Thug->PistolWhipAttack.Name;
+}
+
+bool AThugAIController::StartPistolWhip(const FHawkeyeTokenGrant& Token, float Distance)
+{
+	AThugCharacter* Thug = GetThug();
+	UMeleeComponent* Melee = Thug ? Thug->GetMeleeComponent() : nullptr;
+	if (!Melee)
+	{
+		return false;
+	}
+	// The pistol comes down and round: no shot while he whips (CancelBurst lowers it and puts the glint out).
+	CancelBurst(TEXT("pistol whip"));
+	// Telegraphed like any thug's swing, its blow kept clear of the others due on her (gameplay-semantics.md,
+	// "Attack tokens"); from off her screen never shorter than the warning it has to give.
+	FHawkeyeMeleeAttack Attack = ScaleAttackForDifficulty(Thug->PistolWhipAttack);
+	Attack.WindupSeconds = ScheduleAttackImpact(FMath::Max(Attack.WindupSeconds, Token.MinTelegraphSeconds));
+	UE_LOG(LogHawkeye, Log, TEXT("%s: telegraphs a pistol whip at %s from %.0f cm (%.1f s wind-up)."), *Thug->GetName(),
+		*GetNameSafe(TargetActor), Distance, Attack.WindupSeconds);
+	Melee->SetNextAttackTarget(TargetActor);
+	return Melee->StartAttack(Attack);
+}
+
+void AThugAIController::FinishPistolWhip()
+{
+	ReleaseAttackToken();
+	PistolWhipCooldownRemaining = PistolWhipCooldownSeconds;
+	LastWhipFinishedSeconds = GetNowSeconds();
 }
 
 void AThugAIController::FaceTarget(APawn* Thug, const FVector& ToTarget)

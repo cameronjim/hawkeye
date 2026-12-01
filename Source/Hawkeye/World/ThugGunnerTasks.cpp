@@ -49,6 +49,12 @@ EStateTreeRunStatus FHawkeyeGunnerTakeCoverTask::EnterState(FStateTreeExecutionC
 	{
 		return EStateTreeRunStatus::Failed;
 	}
+	// With her inside his crowd distance he does not turn his back to walk to cover: he stays out (and backs away,
+	// facing her, once he has had his say). gameplay-semantics.md, "Staying in the fight".
+	if (Brain->Senses(EThugSense::Crowded))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
 	const bool bOwed = Brain->Senses(EThugSense::CoverOwed);
 	if (Brain->BeginCover(bOwed ? TEXT("fired a burst") : TEXT("aimed at")))
 	{
@@ -90,7 +96,8 @@ EStateTreeRunStatus FHawkeyeGunnerBurstTask::Step(FStateTreeExecutionContext& Co
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	Brain->HoldStillFacingTarget();
+	// His shots follow his aim, not his body: he turns to her through the telegraph.
+	Brain->HoldStillFacingTarget(DeltaTime);
 	if (Brain->IsBursting())
 	{
 		return Brain->AdvanceBurst(DeltaTime) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
@@ -122,7 +129,91 @@ EStateTreeRunStatus FHawkeyeGunnerBackAwayTask::Tick(FStateTreeExecutionContext&
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	AThugAIController* Brain = GetBrain(Data);
 	Data.Elapsed += DeltaTime;
-	return !Brain || Brain->FinishBackAway(Data.Elapsed) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+	if (!Brain || Brain->FinishBackAway(Data.Elapsed))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	// A back-pedal: he goes facing her.
+	Brain->TurnTowardTarget(DeltaTime);
+	return EStateTreeRunStatus::Running;
+}
+
+void FHawkeyeGunnerBackAwayTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& /*Transition*/) const
+{
+	if (AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this)))
+	{
+		Brain->SetBackPedal(false);
+	}
+}
+
+// --- Close quarters --------------------------------------------------------------------------------
+
+EStateTreeRunStatus FHawkeyeGunnerCloseQuartersTask::EnterState(FStateTreeExecutionContext& Context,
+	const FStateTreeTransitionResult& /*Transition*/) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AThugAIController* Brain = GetBrain(Data);
+	Data.bWasWhipping = Brain && Brain->IsWhipping();
+	if (Brain)
+	{
+		// No shot at arm's length: a burst under way is dropped, the pistol comes down.
+		Brain->CancelBurst(TEXT("close quarters"));
+	}
+	return Step(Context, 0.f);
+}
+
+EStateTreeRunStatus FHawkeyeGunnerCloseQuartersTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	return Step(Context, DeltaTime);
+}
+
+void FHawkeyeGunnerCloseQuartersTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& /*Transition*/) const
+{
+	// A token asked for and not used goes back; a whip under way keeps its own until it ends (or a stagger takes it).
+	if (AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this)); Brain && !Brain->IsWhipping())
+	{
+		Brain->ReleaseAttackToken();
+	}
+}
+
+EStateTreeRunStatus FHawkeyeGunnerCloseQuartersTask::Step(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AThugAIController* Brain = GetBrain(Data);
+	if (!Brain || !IsValid(Brain->GetTarget()))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Brain->TickPistolWhipCooldown(DeltaTime);
+	const bool bWhipping = Brain->IsWhipping();
+	if (Data.bWasWhipping && !bWhipping)
+	{
+		// The whip is done: his say is had. The tree picks again (the back-away, another whip, the pistol).
+		Brain->FinishPistolWhip();
+		return EStateTreeRunStatus::Succeeded;
+	}
+	Data.bWasWhipping = bWhipping;
+	const float Distance = Brain->GetToTarget().Size2D();
+	if (bWhipping)
+	{
+		// The lease on the token is renewed while the whip runs; he stands into it, turned to her.
+		Brain->RequestAttackToken(EHawkeyeAttackKind::Melee, /*bReady=*/true);
+		Brain->HoldStillFacingTarget(DeltaTime);
+		return EStateTreeRunStatus::Running;
+	}
+	if (!Brain->Senses(EThugSense::CloseQuarters))
+	{
+		// She stepped out and is not pressing him: back to the pistol.
+		return EStateTreeRunStatus::Succeeded;
+	}
+	const FHawkeyeTokenGrant Token = Brain->RequestAttackToken(EHawkeyeAttackKind::Melee, Brain->IsReadyToWhip(Distance));
+	if (Token.bGranted && Distance <= Brain->CloseQuartersRange
+		&& Brain->IsFacingTarget(AThugAIController::SwingFacingToleranceDegrees))
+	{
+		Data.bWasWhipping = Brain->StartPistolWhip(Token, Distance);
+	}
+	Brain->HoldGroundFacingTarget(DeltaTime, Brain->CloseQuartersRange);
+	return EStateTreeRunStatus::Running;
 }
 
 // --- Hide ------------------------------------------------------------------------------------------
@@ -164,7 +255,7 @@ EStateTreeRunStatus FHawkeyeGunnerHideTask::Tick(FStateTreeExecutionContext& Con
 			return EStateTreeRunStatus::Running;
 		}
 	}
-	AThugAIController::FaceTarget(Thug, Brain->GetToTarget());
+	Brain->TurnTowardTarget(DeltaTime);
 	Data.Elapsed += DeltaTime;
 	return Data.Elapsed < Brain->CoverHideSeconds ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
 }

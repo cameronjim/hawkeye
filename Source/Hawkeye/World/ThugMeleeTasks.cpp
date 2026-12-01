@@ -90,7 +90,8 @@ EStateTreeRunStatus FHawkeyeMeleeSwingTask::Step(FStateTreeExecutionContext& Con
 	{
 		return EStateTreeRunStatus::Failed;
 	}
-	if (!bSwinging && Distance <= Brain->MeleeEngageRange)
+	// The wind-up starts once he is square to her: a strike begun further round than its contact's turn would whiff.
+	if (!bSwinging && Distance <= Brain->MeleeEngageRange && Brain->IsFacingTarget(AThugAIController::SwingFacingToleranceDegrees))
 	{
 		Data.bWasSwinging = Brain->StartSwing(Token, Distance);
 		Data.StepInElapsed = 0.f;
@@ -107,11 +108,52 @@ EStateTreeRunStatus FHawkeyeMeleeSwingTask::Step(FStateTreeExecutionContext& Con
 	if (Distance > Brain->MeleeCloseDistance)
 	{
 		Brain->RequestMoveToActor(Brain->GetTarget(), /*AcceptanceRadius=*/Brain->MeleeCloseDistance * 0.6f);
+		// Walking, the movement turns him to her; held up (no path), he turns himself.
+		if (Brain->GetMoveStatus() != EPathFollowingStatus::Moving)
+		{
+			Brain->TurnTowardTarget(DeltaTime);
+		}
 	}
 	else
 	{
-		Brain->HoldStillFacingTarget();
+		Brain->HoldStillFacingTarget(DeltaTime);
 	}
+	return EStateTreeRunStatus::Running;
+}
+
+// --- Pressed ---------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FHawkeyeMeleePressedTask::EnterState(FStateTreeExecutionContext& Context,
+	const FStateTreeTransitionResult& /*Transition*/) const
+{
+	if (const AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this)))
+	{
+		UE_LOG(LogHawkeye, Verbose, TEXT("%s: pressed by %s; holds his ground."), *GetNameSafe(Brain->GetPawn()),
+			*GetNameSafe(Brain->GetTarget()));
+	}
+	return Step(Context, 0.f);
+}
+
+EStateTreeRunStatus FHawkeyeMeleePressedTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	return Step(Context, DeltaTime);
+}
+
+EStateTreeRunStatus FHawkeyeMeleePressedTask::Step(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this));
+	if (!Brain || !IsValid(Brain->GetTarget()))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Brain->TickMeleeCooldown(DeltaTime);
+	const float Distance = Brain->GetToTarget().Size2D();
+	// He asks as he would on the ring; granted, the tree sends him to Swing.
+	if (Brain->RequestAttackToken(EHawkeyeAttackKind::Melee, Brain->IsReadyToSwing(Distance)).bGranted)
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	Brain->HoldGroundFacingTarget(DeltaTime, Brain->GetNextSwingReach());
 	return EStateTreeRunStatus::Running;
 }
 
@@ -138,8 +180,19 @@ EStateTreeRunStatus FHawkeyeMeleeBackOffTask::Tick(FStateTreeExecutionContext& C
 	Data.Elapsed += DeltaTime;
 	if (Brain->GetMoveStatus() == EPathFollowingStatus::Moving && Data.Elapsed < Brain->MeleeBackOffMaxSeconds)
 	{
+		// A back-pedal: he goes facing her.
+		Brain->TurnTowardTarget(DeltaTime);
 		return EStateTreeRunStatus::Running;
 	}
 	Brain->EndBackOff();
 	return EStateTreeRunStatus::Succeeded;
+}
+
+void FHawkeyeMeleeBackOffTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& /*Transition*/) const
+{
+	// Cut short (a stagger, pressed), the movement gets its turning back; the swing count is the tree's business.
+	if (AThugAIController* Brain = GetBrain(Context.GetInstanceData(*this)))
+	{
+		Brain->SetBackPedal(false);
+	}
 }

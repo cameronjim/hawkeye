@@ -1,7 +1,10 @@
 #include "Combat/ArrowDefinition.h"
 #include "Combat/BowComponent.h"
 #include "Combat/BowDefinition.h"
+#include "Combat/CombatTokenSubsystem.h"
 #include "Combat/HealthComponent.h"
+#include "Combat/MeleeComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Combat/WeaponComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Player/HawkeyeCharacter.h"
@@ -29,8 +32,9 @@ namespace HawkeyeThugTreeTest
 	/** The leaves a fight runs; a thug's active path holds at most one. */
 	static const FName FightLeaves[] = { HawkeyeThugStates::BackAway, HawkeyeThugStates::ArcherZip, HawkeyeThugStates::Hide,
 		HawkeyeThugStates::Relocate, HawkeyeThugStates::StepOut, HawkeyeThugStates::PeekBurst, HawkeyeThugStates::HoldFire,
-		HawkeyeThugStates::StandOff, HawkeyeThugStates::Approach, HawkeyeThugStates::TakeCover, HawkeyeThugStates::Burst,
-		HawkeyeThugStates::Draw, HawkeyeThugStates::BackOff, HawkeyeThugStates::Swing, HawkeyeThugStates::HoldRing };
+		HawkeyeThugStates::StandOff, HawkeyeThugStates::CloseQuarters, HawkeyeThugStates::Approach, HawkeyeThugStates::TakeCover,
+		HawkeyeThugStates::Burst, HawkeyeThugStates::Draw, HawkeyeThugStates::BackOff, HawkeyeThugStates::Swing,
+		HawkeyeThugStates::Pressed, HawkeyeThugStates::HoldRing };
 
 	static AThugAIController* SpawnThug(const FHawkeyeTestWorld& TestWorld, const FVector& Location, EThugWeapon Weapon,
 		AThugCharacter*& OutThug)
@@ -84,6 +88,38 @@ namespace HawkeyeThugTreeTest
 		return LeafOf(Brain) == Leaf;
 	}
 
+	/** An invulnerable Kate facing +X, so a thug's blow on her is no part of what a test is about. */
+	static AHawkeyeCharacter* SpawnSafeKate(const FHawkeyeTestWorld& TestWorld, const FVector& Location)
+	{
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld, Location);
+		if (Kate && Kate->GetHealthComponent())
+		{
+			Kate->GetHealthComponent()->SetInvulnerable(true);
+		}
+		return Kate;
+	}
+
+	/**
+	 * One step of Dt as the game runs it for a thug: the world's clock, his stagger, his think and tree, his swing.
+	 * Returns his leaf after it.
+	 */
+	static FName StepFight(const FHawkeyeTestWorld& TestWorld, AThugAIController* Brain, float Dt)
+	{
+		TestWorld.AdvanceClock(Dt);
+		AThugCharacter* Thug = Brain->GetThug();
+		Thug->UpdateStaggerForTest(Dt);
+		ThinkThug(Brain, Dt);
+		Thug->GetMeleeComponent()->AdvanceAttack(Dt);
+		return LeafOf(Brain);
+	}
+
+	/** How far (degrees, flat) his facing is from the way to Target. */
+	static float FacingError(const AActor* Thug, const AActor* Target)
+	{
+		const FVector To = (Target->GetActorLocation() - Thug->GetActorLocation()).GetSafeNormal2D();
+		return FMath::Abs(FMath::FindDeltaAngleDegrees(Thug->GetActorRotation().Yaw, To.Rotation().Yaw));
+	}
+
 	/** BP_Archer's bow, as EnemyTypesTest arms him. */
 	static void ArmArcher(AThugCharacter* Thug)
 	{
@@ -111,7 +147,8 @@ bool FHawkeyeThugTreeCompiles::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Its shape: priority at the root, the fight by weapon under Attack"),
 		UHawkeyeThugTreeBuilder::DescribeThugStateTree(Built),
 		FString(TEXT("Thug(Stunned, Reposition(BackAway, ArcherZip), Cover(Hide, Relocate, Peek(StepOut, PeekBurst)), "
-					 "Attack(HoldFire, StandOff, Gunner(Approach, TakeCover, Burst), Archer(Draw), Melee(BackOff, Swing, HoldRing)), "
+					 "Attack(HoldFire, StandOff, Gunner(CloseQuarters, Approach, TakeCover, Burst), Archer(Draw), "
+					 "Melee(BackOff, Swing, Pressed, HoldRing)), "
 					 "Investigate, Patrol)")));
 
 	UStateTree* Asset = LoadObject<UStateTree>(nullptr, HawkeyeThugTreeTest::TreePath);
@@ -304,6 +341,294 @@ bool FHawkeyeThugTreeOneTask::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No thug ever runs two fight tasks"), Violations, 0);
 	TestTrue(TEXT("The melee thugs took turns: some held the ring while one swung"),
 		Seen.Contains(HawkeyeThugStates::HoldRing) && Seen.Contains(HawkeyeThugStates::Swing));
+	return true;
+}
+
+// --- Staying in the fight (gameplay-semantics.md, "Staying in the fight") ------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeThugTreePressedHolds, "Hawkeye.ThugTree.PressedHoldsHisGround", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeThugTreePressedHolds::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	// 150 cm from her, his back to her (he faces +X, she is at the origin).
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(150.f, 0.f, 0.f), EThugWeapon::Fists, Thug);
+	AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the thug and Kate."));
+		return false;
+	}
+	Brain->LoseTargetSeconds = 1000.f;
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+	// Three swings done: without the new rules the stagger would end in BackOff (and the cooldown on HoldRing's walk).
+	for (int32 Swing = 0; Swing < 3; ++Swing)
+	{
+		Brain->FinishSwing();
+	}
+	TestTrue(TEXT("Three swings: a back-off is owed"), Brain->Senses(EThugSense::BackOffOwed));
+
+	// Her punch lands.
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("He is staggered"), Thug->IsStaggered());
+	TestEqual(TEXT("The stagger starts the swing count again"), Brain->GetSwingsSinceBackOff(), 0);
+	TestTrue(TEXT("He is pressed: her hit, and she is within 250 cm"), Brain->Senses(EThugSense::Pressed));
+
+	const float StartDistance = static_cast<float>(FVector::Dist2D(Thug->GetActorLocation(), Kate->GetActorLocation()));
+	float FarthestDistance = StartDistance;
+	TSet<FName> Seen;
+	bool bPressedAfterStagger = false;
+	for (float Elapsed = 0.f; Elapsed < 1.4f; Elapsed += 0.05f)
+	{
+		const FName Leaf = StepFight(TestWorld, Brain, 0.05f);
+		Seen.Add(Leaf);
+		bPressedAfterStagger |= !Thug->IsStaggered() && Leaf == HawkeyeThugStates::Pressed;
+		FarthestDistance = FMath::Max(FarthestDistance,
+			static_cast<float>(FVector::Dist2D(Thug->GetActorLocation(), Kate->GetActorLocation())));
+	}
+	AddInfo(FString::Printf(TEXT("Leaves seen: %s; facing off by %.1f deg."),
+		*FString::JoinBy(Seen, TEXT(", "), [](const FName& Name) { return Name.ToString(); }), FacingError(Thug, Kate)));
+	TestTrue(TEXT("Out of the stagger he is in Pressed"), bPressedAfterStagger);
+	TestFalse(TEXT("Never HoldRing: no walk out to the ring"), Seen.Contains(HawkeyeThugStates::HoldRing));
+	TestFalse(TEXT("Never BackOff"), Seen.Contains(HawkeyeThugStates::BackOff));
+	TestTrue(TEXT("His distance to her does not grow"), FarthestDistance <= StartDistance + 1.f);
+	TestTrue(TEXT("He ends up facing her (within 3 degrees)"), FacingError(Thug, Kate) <= 3.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeThugTreePressedSwings, "Hawkeye.ThugTree.PressedThugSwingsAgain", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeThugTreePressedSwings::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(-150.f, 0.f, 0.f), EThugWeapon::Fists, Thug);
+	AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, FVector::ZeroVector);
+	const UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
+	if (!Brain || !Kate || !Tokens)
+	{
+		AddError(TEXT("Could not spawn the thug and Kate."));
+		return false;
+	}
+	Brain->LoseTargetSeconds = 1000.f;
+	// A shorter cooldown than the default 1.2 s, so it runs out inside the 1.5 s she keeps him pressed: the test is about
+	// what he does when his turn comes back while she is on him, not about the cooldown's length.
+	Brain->MeleeCooldownSeconds = 0.5f;
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+	UMeleeComponent* Melee = Thug->GetMeleeComponent();
+
+	// His first swing, start to end.
+	bool bSwung = false;
+	for (int32 Step = 0; Step < 60 && !(bSwung && !Melee->IsAttacking()); ++Step)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		bSwung |= Melee->IsAttacking();
+	}
+	if (!TestTrue(TEXT("He swings first, and it ends"), bSwung && !Melee->IsAttacking()))
+	{
+		return false;
+	}
+	// The tree sees it end: token back, cooldown on.
+	StepFight(TestWorld, Brain, 0.05f);
+	TestTrue(TEXT("The finished swing started the cooldown"), Brain->GetMeleeCooldownRemaining() > 0.f);
+
+	// She hits him as it ends.
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TSet<FName> Seen;
+	bool bSwungAgain = false;
+	bool bHeldToken = false;
+	for (float Elapsed = 0.f; Elapsed < 1.5f && !bSwungAgain; Elapsed += 0.05f)
+	{
+		Seen.Add(StepFight(TestWorld, Brain, 0.05f));
+		bHeldToken |= Tokens->HoldsToken(Thug);
+		bSwungAgain |= Melee->IsAttacking();
+	}
+	AddInfo(FString::Printf(TEXT("Leaves seen: %s."), *FString::JoinBy(Seen, TEXT(", "), [](const FName& Name) { return Name.ToString(); })));
+	TestTrue(TEXT("Pressed, he held his ground"), Seen.Contains(HawkeyeThugStates::Pressed));
+	TestFalse(TEXT("And never walked to the ring"), Seen.Contains(HawkeyeThugStates::HoldRing));
+	TestTrue(TEXT("He was given a token"), bHeldToken);
+	TestTrue(TEXT("And swung again while she pressed him"), bSwungAgain);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeThugStaggerResets, "Hawkeye.Thug.StaggerResetsTheBackOff", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeThugStaggerResets::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(150.f, 0.f, 0.f), EThugWeapon::Fists, Thug);
+	AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, FVector::ZeroVector);
+	const UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
+	if (!Brain || !Kate || !Tokens)
+	{
+		AddError(TEXT("Could not spawn the thug and Kate."));
+		return false;
+	}
+	// Facing her this time.
+	Thug->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	Brain->LoseTargetSeconds = 1000.f;
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+	Brain->FinishSwing();
+	Brain->FinishSwing();
+	TestEqual(TEXT("Two swings counted"), Brain->GetSwingsSinceBackOff(), 2);
+	// Past the cooldown those two left, then into his third swing.
+	UMeleeComponent* Melee = Thug->GetMeleeComponent();
+	for (int32 Step = 0; Step < 60 && !Melee->IsWindingUp(); ++Step)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+	}
+	if (!TestTrue(TEXT("He winds up a third swing"), Melee->IsWindingUp()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Nothing on the cooldown while he swings"), Brain->GetMeleeCooldownRemaining(), 0.f);
+
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("Her punch cancels the swing"), Melee->IsAttacking());
+	TestEqual(TEXT("The cancelled swing starts the cooldown a finished one would"), Brain->GetMeleeCooldownRemaining(),
+		Brain->MeleeCooldownSeconds);
+	TestEqual(TEXT("And the count toward the back-off starts again"), Brain->GetSwingsSinceBackOff(), 0);
+	TestFalse(TEXT("No back-off is owed"), Brain->Senses(EThugSense::BackOffOwed));
+	StepFight(TestWorld, Brain, Brain->ThinkIntervalSeconds);
+	TestFalse(TEXT("He still gives the token back when staggered"), Tokens->HoldsToken(Thug));
+
+	// Who hit him matters: someone who is not his target does not press him.
+	AHawkeyeCharacter* Stranger = SpawnSafeKate(TestWorld, FVector(150.f, 100.f, 0.f));
+	if (!TestNotNull(TEXT("A stranger"), Stranger))
+	{
+		return false;
+	}
+	Brain->NotifyHitBy(Stranger);
+	TestFalse(TEXT("A hit from someone who is not his target does not press him"), Brain->Senses(EThugSense::Pressed));
+	Brain->NotifyHitBy(Kate);
+	TestTrue(TEXT("His target's does"), Brain->Senses(EThugSense::Pressed));
+	Kate->SetActorLocation(FVector(-200.f, 0.f, 0.f));
+	TestFalse(TEXT("Not once she is past PressedRadius (350 cm off)"), Brain->Senses(EThugSense::Pressed));
+	Kate->SetActorLocation(FVector::ZeroVector);
+	TestWorld.AdvanceClock(Brain->PressedMemorySeconds + 0.05f);
+	TestFalse(TEXT("Nor PressedMemorySeconds after her hit"), Brain->Senses(EThugSense::Pressed));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeThugTurnsAtARate, "Hawkeye.Thug.TurnsAtARate", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeThugTurnsAtARate::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	TestEqual(TEXT("A step toward: clamped to the step"), AThugAIController::StepYawToward(0.f, 90.f, 54.f), 54.f, 0.01f);
+	TestEqual(TEXT("The short way round"), AThugAIController::StepYawToward(170.f, -170.f, 54.f), -170.f, 0.01f);
+	TestEqual(TEXT("Within the step: there"), AThugAIController::StepYawToward(10.f, 30.f, 54.f), 30.f, 0.01f);
+
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	// On the ring already (220 cm out), his back to her; in his cooldown, so he waits there and turns.
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(220.f, 0.f, 0.f), EThugWeapon::Fists, Thug);
+	AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the thug and Kate."));
+		return false;
+	}
+	TestEqual(TEXT("540 degrees a second"), Brain->CombatTurnRateDegreesPerSecond, 540.f);
+	Brain->bFidgetOnRing = false;
+	Brain->LoseTargetSeconds = 1000.f;
+	Alert(Brain, Kate);
+	Brain->FinishSwing();
+	const float Dt = 0.05f;
+	// The first step only enters the tree's states (their tasks start with no time gone); the turn is in the next.
+	StepFight(TestWorld, Brain, Dt);
+	TestTrue(TEXT("Waiting on the ring"), LeafOf(Brain) == HawkeyeThugStates::HoldRing);
+	const float Before = Thug->GetActorRotation().Yaw;
+	TestEqual(TEXT("She is 180 degrees behind him"), FacingError(Thug, Kate), 180.f, 0.5f);
+	StepFight(TestWorld, Brain, Dt);
+	const float Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(Before, Thug->GetActorRotation().Yaw));
+	AddInfo(FString::Printf(TEXT("Turned %.1f deg in one %.2f s tick."), Turned, Dt));
+	TestTrue(TEXT("One tick turns him no more than the rate allows"), Turned <= Brain->CombatTurnRateDegreesPerSecond * Dt + 0.1f);
+	TestTrue(TEXT("But he does turn"), Turned > 1.f);
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		StepFight(TestWorld, Brain, Dt);
+	}
+	TestTrue(TEXT("A third of a second later he faces her"), FacingError(Thug, Kate) <= 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeThugRingAndBackOff, "Hawkeye.Thug.RingAndBackOff", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeThugRingAndBackOff::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = SpawnThug(TestWorld, FVector(200.f, 0.f, 0.f), EThugWeapon::Fists, Thug);
+	AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, FVector::ZeroVector);
+	if (!Brain || !Kate)
+	{
+		AddError(TEXT("Could not spawn the thug and Kate."));
+		return false;
+	}
+	TestEqual(TEXT("The ring is 220 cm out"), Brain->MeleeWaitRingDistance, 220.f);
+	TestEqual(TEXT("He backs off after three swings"), Brain->MeleeSwingsBeforeBackOff, 3);
+	TestEqual(TEXT("By 120 cm"), Brain->MeleeBackOffDistance, 120.f);
+	Thug->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	Brain->bFidgetOnRing = false;
+	Brain->LoseTargetSeconds = 1000.f;
+	Alert(Brain, Kate);
+	TestWorld.AdvanceClock(1.f);
+
+	// Not pressed, in his cooldown: to the ring.
+	Brain->FinishSwing();
+	StepFight(TestWorld, Brain, 0.05f);
+	TestFalse(TEXT("Nobody has hit him: not pressed"), Brain->Senses(EThugSense::Pressed));
+	TestTrue(TEXT("He holds the ring"), LeafOf(Brain) == HawkeyeThugStates::HoldRing);
+	TestEqual(TEXT("His place on it is 220 cm from her"),
+		static_cast<float>(FVector::Dist2D(Brain->GetCircleSpot(), Kate->GetActorLocation())), 220.f, 1.f);
+
+	// Two more swings of his own make three: he backs off 120 cm, straight back from her.
+	const int32 BackOffsBefore = Brain->GetBackOffsStarted();
+	const float Distance = static_cast<float>(FVector::Dist2D(Thug->GetActorLocation(), Kate->GetActorLocation()));
+	UMeleeComponent* Melee = Thug->GetMeleeComponent();
+	int32 Swings = 0;
+	bool bWasSwinging = false;
+	for (int32 Step = 0; Step < 240 && Brain->GetBackOffsStarted() == BackOffsBefore; ++Step)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		Swings += Melee->IsAttacking() && !bWasSwinging ? 1 : 0;
+		bWasSwinging = Melee->IsAttacking();
+		if (Brain->GetBackOffsStarted() == BackOffsBefore)
+		{
+			TestTrue(TEXT("No back-off before the third swing"), LeafOf(Brain) != HawkeyeThugStates::BackOff);
+		}
+	}
+	TestEqual(TEXT("Two more swings"), Swings, 2);
+	TestEqual(TEXT("After three swings he backs off"), Brain->GetBackOffsStarted(), BackOffsBefore + 1);
+	TestEqual(TEXT("120 cm further from her"),
+		static_cast<float>(FVector::Dist2D(Brain->GetBackOffGoal(), Kate->GetActorLocation())), Distance + 120.f, 1.f);
+	// The test world has no navigation, so the move ends where it starts: the back-pedal is the actuator's, checked here.
+	TestFalse(TEXT("Over (no navmesh to walk), the movement has its turning back"), Brain->IsBackPedalling());
+	TestTrue(TEXT("And orients to movement again"), Thug->GetCharacterMovement()->bOrientRotationToMovement);
+	Brain->FinishSwing();
+	Brain->FinishSwing();
+	Brain->FinishSwing();
+	TestTrue(TEXT("A back-off starts"), Brain->StartBackOff());
+	TestTrue(TEXT("Back-pedalling: the movement does not turn him to his path"),
+		Brain->IsBackPedalling() && !Thug->GetCharacterMovement()->bOrientRotationToMovement);
+	Thug->SetActorRotation(FRotator(0.f, 0.f, 0.f));
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		Brain->TurnTowardTarget(0.05f);
+	}
+	TestTrue(TEXT("He turns to face her as he goes"), FacingError(Thug, Kate) <= 1.f);
+	Brain->EndBackOff();
+	TestTrue(TEXT("Done, the movement turns him again"), !Brain->IsBackPedalling() && Thug->GetCharacterMovement()->bOrientRotationToMovement);
 	return true;
 }
 

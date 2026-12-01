@@ -5,9 +5,9 @@
 #include "ThugMeleeTasks.generated.h"
 
 /**
- * The melee thug's tasks in ST_Thug (claude-docs/gameplay-semantics.md, "Attack tokens" and "melee"): wait on the
- * ring for a token, close and swing with it, step back after a pair. Each counts the cooldown after a swing down
- * as it runs.
+ * The melee thug's tasks in ST_Thug (claude-docs/gameplay-semantics.md, "Attack tokens", "melee" and "Staying in the
+ * fight"): wait on the ring for a token (or hold his ground while she presses him), close and swing with it, step back
+ * after MeleeSwingsBeforeBackOff. Each counts the cooldown after a swing down as it runs.
  */
 
 USTRUCT()
@@ -81,8 +81,8 @@ struct HAWKEYE_API FHawkeyeMeleeBackOffInstanceData : public FHawkeyeThugNodeIns
 };
 
 /**
- * MeleeSwingsBeforeBackOff swings done: a step of MeleeBackOffDistance back from her. Succeeded when he stops or
- * after MeleeBackOffMaxSeconds, or at once with nowhere to stand.
+ * MeleeSwingsBeforeBackOff swings done: a step of MeleeBackOffDistance back from her, back-pedalling with his body
+ * turned to her. Succeeded when he stops or after MeleeBackOffMaxSeconds, or at once with nowhere to stand.
  */
 USTRUCT(meta = (DisplayName = "Melee Back Off", Category = "Hawkeye|Melee"))
 struct HAWKEYE_API FHawkeyeMeleeBackOffTask : public FStateTreeTaskCommonBase
@@ -95,4 +95,26 @@ struct HAWKEYE_API FHawkeyeMeleeBackOffTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
 		const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+/**
+ * Pressed (gameplay-semantics.md, "Staying in the fight"): she is hitting him, so he does not walk to the ring. He holds
+ * his ground turned to her, steps in only when she is beyond his next swing's reach and inside PressedRadius, and asks
+ * for a melee token as he would on the ring. Succeeded when granted one.
+ */
+USTRUCT(meta = (DisplayName = "Melee Pressed", Category = "Hawkeye|Melee"))
+struct HAWKEYE_API FHawkeyeMeleePressedTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FHawkeyeThugNodeInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
+		const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+
+private:
+	EStateTreeRunStatus Step(FStateTreeExecutionContext& Context, float DeltaTime) const;
 };

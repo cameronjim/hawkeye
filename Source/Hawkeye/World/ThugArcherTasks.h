@@ -28,7 +28,7 @@ struct HAWKEYE_API FHawkeyeArcherDrawTask : public FStateTreeTaskCommonBase
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 private:
-	EStateTreeRunStatus Step(FStateTreeExecutionContext& Context) const;
+	EStateTreeRunStatus Step(FStateTreeExecutionContext& Context, float DeltaTime) const;
 };
 
 USTRUCT()
