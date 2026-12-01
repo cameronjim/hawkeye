@@ -21,6 +21,7 @@ class UEnvQuery;
 class UHealthComponent;
 class UHitReactionComponent;
 class UPointLightComponent;
+class UThugCombatProfile;
 class UNiagaraSystem;
 class USoundBase;
 class UStateTree;
@@ -105,6 +106,24 @@ public:
 	/** Fists, Bat or Pistol. Set per placed thug; the generator sets the district's four. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Combat")
 	EThugWeapon Weapon = EThugWeapon::Pistol;
+
+	/**
+	 * His fight tuning per weapon as data assets (DA_ThugProfile_Fists and the rest). The entry for his Weapon is copied
+	 * over his properties and his controller's once, when he begins play, but only if it was captured from his exact class:
+	 * a child Blueprint with values of its own keeps them. Empty keeps the constructor's and the Blueprint's
+	 * (gameplay-semantics.md, "Combat tuning assets").
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thug")
+	TMap<EThugWeapon, TObjectPtr<UThugCombatProfile>> CombatProfiles;
+
+	/** The profile for his Weapon, or null when there is none or it was captured from another class. */
+	UThugCombatProfile* GetCombatProfile() const;
+
+	/**
+	 * Copies GetCombatProfile() over him and his controller. Called from BeginPlay and from the controller's OnPossess,
+	 * whichever comes first for each; applies at most once, so a value a boss fight sets afterwards is never undone.
+	 */
+	void ApplyCombatProfile();
 
 	/** True for the Pistol thug: he keeps his distance and shoots instead of rushing. */
 	UFUNCTION(BlueprintPure, Category = "Thug|Combat")
@@ -1211,6 +1230,9 @@ private:
 	bool bSavedDead = false;
 
 	bool bLootDropped = false;
+	/** ApplyCombatProfile has copied the profile over him / over his controller. Each happens once. */
+	bool bCombatProfileOnPawn = false;
+	bool bCombatProfileOnController = false;
 	bool bLimp = false;
 
 	/** Procedural collapse state. Only used when the mesh refused to simulate. */

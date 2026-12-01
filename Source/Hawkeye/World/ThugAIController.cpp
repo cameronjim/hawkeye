@@ -181,6 +181,12 @@ void AThugAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
+	// His profile's controller values go in before this reads any of them.
+	if (AThugCharacter* ProfileThug = Cast<AThugCharacter>(InPawn))
+	{
+		ProfileThug->ApplyCombatProfile();
+	}
+
 	if (ThugPerception)
 	{
 		ThugPerception->OnTargetPerceptionUpdated.AddDynamic(

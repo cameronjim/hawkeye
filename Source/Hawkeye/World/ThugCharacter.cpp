@@ -21,6 +21,7 @@
 #include "Boss/BossRules.h"
 #include "Combat/MeleeRules.h"
 #include "Combat/WeaponComponent.h"
+#include "World/ThugCombatProfile.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -313,8 +314,42 @@ void AThugCharacter::PostInitializeComponents()
 	}
 }
 
+UThugCombatProfile* AThugCharacter::GetCombatProfile() const
+{
+	const TObjectPtr<UThugCombatProfile>* Found = CombatProfiles.Find(Weapon);
+	UThugCombatProfile* Profile = Found ? Found->Get() : nullptr;
+	return Profile && Profile->AppliesTo(*this) ? Profile : nullptr;
+}
+
+void AThugCharacter::ApplyCombatProfile()
+{
+	UThugCombatProfile* Profile = GetCombatProfile();
+	if (!Profile)
+	{
+		return;
+	}
+	AThugAIController* Brain = Cast<AThugAIController>(GetController());
+	AThugCharacter* PawnTarget = bCombatProfileOnPawn ? nullptr : this;
+	AThugAIController* ControllerTarget = (Brain && !bCombatProfileOnController) ? Brain : nullptr;
+	if (!PawnTarget && !ControllerTarget)
+	{
+		return;
+	}
+	bCombatProfileOnPawn = true;
+	bCombatProfileOnController = bCombatProfileOnController || ControllerTarget != nullptr;
+	const TArray<FName> Unmatched = Profile->ApplyToThug(PawnTarget, ControllerTarget);
+	for (const FName& Name : Unmatched)
+	{
+		UE_LOG(LogHawkeye, Error, TEXT("%s: profile %s value %s has no property of that name and type."), *GetName(),
+			*Profile->GetName(), *Name.ToString());
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: applied combat profile %s%s."), *GetName(), *Profile->GetName(),
+		ControllerTarget ? TEXT(" (pawn and controller)") : TEXT(" (pawn)"));
+}
+
 void AThugCharacter::BeginPlay()
 {
+	ApplyCombatProfile();
 	Super::BeginPlay();
 
 	if (const USkeletalMeshComponent* SkeletalMesh = GetMesh())
