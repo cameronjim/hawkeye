@@ -253,7 +253,9 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
   `bRefusesTakedown` (a chase's thief before the corner).
 - `AThugAIController`, the senses: perception (sight 1500 / lose 1800 / half angle 35, hearing 1200 through
   `HawkeyeThugHearing`, so walls and closed doors stop it), the archer's own sight, smoke, being aimed at, the
-  squad alert, and the clocks that move Calm, Suspicious and Alerted, on a 0.25 s think (`Think`; tests call it).
+  the squad shout (`UHawkeyeShoutSubsystem` owns a pending shout, so it outlives the shouter; the listeners are told through
+  `ReceiveShout`, who can hear him is `HawkeyeThugHearing`), and the clocks that move Calm, Suspicious and Alerted, on a
+  0.25 s think (`Think`; tests call it).
   `ReportStimulus` is the one entry point for perception and tests. `Senses(EThugSense)` answers the tree's
   questions, read when asked so a transition sees what a task did earlier in the same tick. Being hit is a sense too:
   `NotifyDamaged` records when his target last hit him (`Pressed`), `NotifyStaggered` drops the swing count and starts

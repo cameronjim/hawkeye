@@ -1572,11 +1572,48 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   and W248142314), tagged ArcherPair; their sightlines are kept clear of rooftop clutter.
   The scripted duel shows a ducking player breaks every draw; archers may need to hold a
   draw briefly after losing sight.
-- Squad alert: 1.5 s after a thug goes Alerted, thugs within 1500 cm with a line to him
-  turn Suspicious toward the player's last seen position.
+- Squad alert: the shout ("The squad alert is a shout", below). Until 2026-12-01 it was seen, not heard: 1.5 s after a thug went
+  Alerted, crewmates within 1500 cm with a line to him turned Suspicious.
 - Heavy (built 2026-09-27): `BP_Thug_Heavy`, 200 HP, a 60 x 110 cm riot shield on the left forearm blocking arrows and light strikes in the front 120 degrees (arrows stick in it); staggered only by a heavy strike, bola, or explosive; putty holds him; shield bash with a 0.8 s telegraph, 30 damage, 250 cm knockback, plus a slow bat swing; walks at 300. One on his own 20 m patrol by the park corner, tagged StreetGroup. For the music he is a Fight, not a Duel, unless two or more others are alerted with him (see "Audio").
 - Archer holds (built 2026-09-27): on losing line of sight mid-draw he holds up to 2.5 s and fires within 0.2 s of the player reappearing in his cone; a 0.6 s loose window after a shot leaves him open. Scripted duel: won with 1 hit taken.
 - Readability: a cream "!" for 0.6 s over a thug going Alerted, "?" for Suspicious; a thin health bar over damaged thugs within 1500 cm, fading after 3 s (2026-09-29: a larger red-orange "!" while he winds up a strike, see "Combat readability"). Scripted street fight against bat, gunner, heavy: won, 0 hits, 0 untelegraphed hits, fairness metric 0% staggered time.
+
+### The squad alert is a shout (built 2026-12-01, phase C8 of docs/research/PLAN_COMBAT.md)
+The owner's play session: a thug with his back turned was not told by the fight behind him, and when she hit one thug
+another stayed oblivious because Kate was not in his line of sight. The alert is now heard, not seen, and it brings the
+crew into the fight. `SquadAlertDelay` and `SquadAlertRadius` are fields of `FThugCombatTuning`; `StrikeNoiseLoudness` is
+a field of `FHawkeyeMoveSetTuning` and a property of `AHawkeyeCharacter` ("Combat tuning assets").
+- **A shout is heard.** When a thug goes Alerted, `SquadAlertDelay` later (0.4 s; it was 1.5) every living thug of the same
+  `AlertGroup` within `SquadAlertRadius` (1500 cm) of him who can hear him is told. "Can hear" is the rule a noise uses
+  (`HawkeyeThugHearing::Hear`, "Interiors": a clear line to his head or over a balustrade, else the walking path, a quarter
+  of the range through a shut door, nothing through a wall), taken from the shouter's head to the listener's head with
+  `SquadAlertRadius` as the range. There is no line-of-sight test between the two thugs and none to Kate.
+- **Being told is joining the fight.** A thug who is told becomes Alerted, takes the shouter's target as his own and where the
+  shouter last had her as `GetLastStimulusLocation` (the place he drops to and investigates should he never see her). He
+  fights by the rules he has: Alerted with a target he closes on her as any alerted thug does, at his rush speed
+  ("Melee rush"); if he never sees her for `LoseTargetSeconds` he drops to Suspicious. A thug who is already Alerted is
+  unchanged. A thug with thinking off, pacified, held limp, incapacitated or dead is not told.
+- **No chains.** A thug alerted by a shout does not shout. Only a thug who went Alerted by his own senses (sight, a
+  gunshot-loud noise) or by being hit shouts. A thug shouts once per alert: going Alerted again later (after Suspicious or
+  Calm) may shout again.
+- **A hit thug shouts at once.** Damage from the player (a strike, an arrow he survives) sends his shout with no delay
+  whether or not he was already Alerted, unless he has already shouted in this alert. A shout still pending is sent
+  at that moment instead of a second one being made. The hit also makes her his target, as being struck always did.
+- **The shout outlives the shouter.** A shout is owned by `UHawkeyeShoutSubsystem` (a world subsystem), not by the thug:
+  once it is made it is sent when its delay ends even if he has been killed, taken down, knocked out or unpossessed in the
+  meantime. It is dropped with its world. His target and her last known place are read from him at the moment of sending
+  while his controller still holds them, else as they were when he shouted.
+- **A takedown stays silent.** A thug taken down from behind while unaware never shouts and nobody is told; nor does one
+  killed outright by one arrow while unaware (he never went Alerted and did not survive the hit to be hit-alerted). His
+  body drop is the noise it always was (0.6).
+- **A fight can be heard.** Kate's landed melee strike makes a noise at the point of impact by `MakeNoise` from her pawn, the
+  route her footsteps use, at `StrikeNoiseLoudness` (1.0); a parry makes the same noise where it lands. Thugs who hear it
+  react as to any noise of that loudness: below `GunshotLoudnessThreshold` (2) a Calm thug turns Suspicious and walks to
+  look, which is what turns the thug with his back to the fight; heard range is `HearingRange` times the loudness with the
+  walls in the way. Her arrows and takedowns make the noise they always did. A blocked strike (the heavy's shield) lands
+  nothing and makes none.
+- The tuning is an estimate for the owner to set in `DA_ThugProfile_*` (`SquadAlertDelay` 0.4, `SquadAlertRadius` 1500) and
+  `DA_MoveSet_Kate` (`StrikeNoiseLoudness` 1.0).
 
 ## Guard AI states
 Thugs are the guards (`EThugAlertState`, `AThugAIController`). Perception runs on a 0.25 s think.
@@ -1585,13 +1622,13 @@ Thugs are the guards (`EThugAlertState`, `AThugAIController`). Perception runs o
 - `Suspicious`: heard something or saw something briefly. Walks to the stimulus,
   waits `InvestigateSeconds` (4), returns to `Calm`. Takedown still valid. Seeing her for
   `SightConfirmSeconds` (0.6) makes him Alerted.
-- `Alerted`: has confirmed the player. Attacks, seeks cover, alerts the squad after
-  `SquadAlertDelay` (1.5 s, radius 1500 cm). Returns to `Suspicious` after `LoseTargetSeconds` (5)
+- `Alerted`: has confirmed the player. Attacks, seeks cover, shouts to the squad after
+  `SquadAlertDelay` (0.4 s, radius 1500 cm; "The squad alert is a shout"). Returns to `Suspicious` after `LoseTargetSeconds` (5)
   without perceiving the player, then to `Calm`. A noise of loudness 2 or more
   (`GunshotLoudnessThreshold`) alerts at once; being hit, and a crime that starts alerted, report one.
 - Noise: the player moving on the ground emits a noise event every 0.5 s (`NoiseIntervalSeconds`):
   sprinting loudness 1.0, walking or running 0.4, crouching 0, standing still 0. Takedowns 0.6 (the
-  body drop). Heard within `HearingRange` times loudness, with walls in the way ("Interiors").
+  body drop). Her landed melee strikes and her parries 1.0 (`StrikeNoiseLoudness`), at the point of impact. Heard within `HearingRange` times loudness, with walls in the way ("Interiors").
 - Thugs animate from `IdleAnim` below 20 cm/s ground speed and `WalkAnim` above (and a run clip for
   the melee rush), switched only on state change. They carry no flashlight: the sight cone has no
   visual of its own, and the "!" and "?" glyphs are the read ("Readability").
@@ -1634,8 +1671,9 @@ format is in `claude-docs/asset-conventions.md`, "Interior layouts".
   range, a quarter of it when that path crosses a shut door; with no path, not at all.
 - A takedown makes the body-drop noise at the body (0.6, so 720 cm): in the office with its door shut, not
   heard in the lobby past the door nor in the hall behind two walls; with the door open, heard in the lobby.
-- A thug's squad alert reaches only his crew (`AlertGroup`; a thug with none reaches only thugs with none),
-  within 1500 cm with a line to him, as before. An interior is its own map, so nothing leaves the building.
+- A thug's shout reaches only his crew (`AlertGroup`; a thug with none reaches only thugs with none), within 1500 cm
+  and heard by this section's hearing rule, so walls and shut doors stop it ("The squad alert is a shout"). An interior
+  is its own map, so nothing leaves the building.
 - An indoor archer (`bArcherSeesAllRound` off, set by the generator) sees only inside his sight cone while
   Calm, like any thug; Suspicious or Alerted he sees all round as on the roofs.
 - An unlocked door opens for a thug who walks into its zone (patrols go through doors); doors do not close.
@@ -2233,11 +2271,11 @@ number: each asset starts as a capture of today's values.
 
 - **What they hold.** `UCombatMoveSet` (`DA_MoveSet_Kate`, `DA_MoveSet_Clint`; `Source/Hawkeye/Combat/CombatMoveSet.h`): her
   four strikes, combo ender and soft turn, the light buffer and heavy hold, the target-assist numbers, parry, dodge, perfect
-  dodge and the camera's reaction to a landed blow. `UThugCombatProfile` (`DA_ThugProfile_Fists`, `_Bat`, `_Gunner`, `_Heavy`,
+  dodge, the camera's reaction to a landed blow and the noise her strike makes. `UThugCombatProfile` (`DA_ThugProfile_Fists`, `_Bat`, `_Gunner`, `_Heavy`,
   `_Archer`; `Source/Hawkeye/World/ThugCombatProfile.h`): his attacks (the gunner's pistol whip among them), stagger,
   shove, knockdown and get-up, and the controller's rush, melee ring, back-off, cooldown, gunner range, burst, retreat,
-  close quarters and whip cooldown, the pressed memory and radius, the combat turn rate, sight confirmation and squad
-  alert.
+  close quarters and whip cooldown, the pressed memory and radius, the combat turn rate, sight confirmation and the squad
+  shout (its delay and radius).
   Both are `UHawkeyeTuningAsset` (`CombatTuning.h`) and live in `/Game/Blueprints/Combat/`.
 - **Copy by name.** Every property of the asset's struct has the name and type of a `UPROPERTY` on the character (a thug's
   are on `AThugCharacter` or `AThugAIController`), and the asset copies by that name, in both directions: `CaptureFromClass`
