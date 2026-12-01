@@ -90,6 +90,10 @@ seconds. Run the export, then `create_all.py`, and confirm the 2 is still there.
 **Goal.** Fix "enemy can fall and we are still punching nothing but it registers". A standing strike can no longer damage a
 thug who is down or getting up.
 
+**Seen in the C2 session.** It did not reproduce: downed thugs could not be hit. Start by finding the case that does (a
+ragdoll knockdown against a clip knockdown, a thug getting up, a thug knocked down mid-swing) with the overlay's target
+line and forgiven count, and fix what is found. If nothing reproduces, keep only the tests.
+
 **Files.**
 - `HawkeyeCharacter.cpp:2568`: `FindMeleeAssistTarget` skips knocked-down thugs for light and heavy picks.
 - `Source/Hawkeye/Combat/MeleeComponent.cpp`: `FindForgivenTarget` (:1113-1137) refuses a target that is down or getting up;
@@ -107,6 +111,12 @@ overlay shows `no target: downed` or the finisher starting. Have Clint knock you
 ### C5. Thugs stay in the fight
 
 **Goal.** Fix "enemies turn away or walk away mid fight while I'm punching them".
+
+**Seen in the C2 session (docs/playtests/2026-12-01-combat-baseline.md).** The thug walking away read
+`Reposition > BackAway`: the gunner's retreat, and most street thugs are gunners. So the first change here is the
+gunner: one being punched, or with Kate inside his crowd distance, does not walk off. He holds his ground facing her and
+answers at close range (a shove or pistol whip through the melee component, on a melee token), and backs away only when
+she has not hit him for `PressedMemory`. The melee ring changes below still stand; that chain was not observed.
 
 **Files.**
 - `Source/Hawkeye/Settings/DifficultySubsystem.cpp:37`: the group share rises so two melee attackers on Normal may both
@@ -166,6 +176,11 @@ about 1.7 s after your hit (today about 0.5 s). Keep jabbing: he flinches each t
 ### C8. Squad alert
 
 **Goal.** "If one enemy detects me, all in the same area should detect me as well."
+
+**Seen in the C2 session.** A thug with his back turned is not alerted by the fight behind him, and hitting one thug
+leaves another oblivious when Kate is out of his sight. So the alert must not depend on sight at all: it travels as a
+shout, by the hearing rules (`HawkeyeThugHearing`: walls and closed doors stop it), not by the eye-to-eye line it uses
+today, and a thug who is hit alerts his crew at once, with no delay.
 
 **Files.**
 - `ThugAIController.cpp` `UpdateSquadAlert` and `ReceiveSquadAlert` (:689-752): recipients go to Alerted with Kate as
