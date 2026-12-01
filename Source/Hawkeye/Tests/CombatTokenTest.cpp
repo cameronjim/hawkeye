@@ -244,8 +244,8 @@ bool FHawkeyeTokensBudgetPerDifficulty::RunTest(const FString& Parameters)
 	const float Ranged[] = {1.f, 1.f, 2.f};
 	const float Gap[] = {0.9f, 0.45f, 0.3f};
 	const float OffScreen[] = {1.2f, 1.0f, 0.8f};
-	// Normal's whole share since 2026-12-01: two melee attackers may both hold one (decision 11).
-	const float Share[] = {0.5f, 1.0f, 0.5f};
+	// Normal's and Hard's whole share since 2026-12-01: two melee attackers may both hold one (decision 11).
+	const float Share[] = {0.5f, 1.0f, 1.0f};
 	const float Separation[] = {90.f, 60.f, 45.f};
 	const float Interval[] = {0.6f, 0.45f, 0.35f};
 	const float Grace[] = {0.8f, 0.6f, 0.45f};
@@ -486,8 +486,8 @@ bool FHawkeyeTokensSubsystemBudgets::RunTest(const FString& Parameters)
 	Tokens->RequestToken(C, Kate, EHawkeyeAttackKind::Melee, false);
 	TestTrue(TEXT("Hard: one"), Tokens->RequestToken(A, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
 	TestTrue(TEXT("Hard: and a second"), Tokens->RequestToken(B, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
-	TestEqual(
-		TEXT("Hard: three attackers share two tokens"), Tokens->GetBudgetView(Kate, EHawkeyeAttackKind::Melee).Budget, 2);
+	TestEqual(TEXT("Hard: three attackers, three tokens (its whole share since 2026-12-01)"),
+		Tokens->GetBudgetView(Kate, EHawkeyeAttackKind::Melee).Budget, 3);
 	const FHawkeyeTokenPressure Pressure = Tokens->GetPressure(Kate);
 	TestEqual(TEXT("The pressure count saw two melee holders at once"), Pressure.PeakMeleeHolders, 2);
 	TestTrue(TEXT("And a grant that overlapped another"), Pressure.OverlappingMeleeGrants >= 1);
@@ -513,7 +513,7 @@ bool FHawkeyeTokensFourMelee::RunTest(const FString& Parameters)
 			return false;
 		}
 		const FFightLog Fight = RunFight(TestWorld, Kate, Brains, 30.f);
-		// Four share half: two at once on Normal and on Hard (Hard's three needs six).
+		// Four: Normal's two at once; Hard's three (its whole share since 2026-12-01; half, two, before).
 		const int32 Budget = UHawkeyeCombatTokenRules::ScaleBudgetForGroup(
 			FMath::RoundToInt(UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::MeleeTokens)), 4,
 			UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::TokenGroupShare));
@@ -521,7 +521,7 @@ bool FHawkeyeTokensFourMelee::RunTest(const FString& Parameters)
 									  "%.2f s apart); %d swings from off her screen, shortest wind-up %.2f s."),
 			*Name, Fight.MostMeleeAtOnce, Fight.NarrowestPairDegrees, Fight.ShortestImpactGap, Fight.OffScreenSwings,
 			Fight.ShortestOffScreenWindup));
-		TestEqual(Name + TEXT(": four thugs share two tokens"), Budget, 2);
+		TestEqual(Name + TEXT(": four thugs hold the difficulty's whole budget"), Budget, Difficulty == EHawkeyeDifficulty::Hard ? 3 : 2);
 		TestTrue(Name + TEXT(": never more swinging at once than the budget"), Fight.MostMeleeAtOnce <= Budget);
 		TestEqual(Name + TEXT(": the budget is used: two come at her at once"), Fight.MostMeleeAtOnce, Budget);
 		// Each was granted at least the separation apart; the step in can close it a little, never to one side.
@@ -610,7 +610,8 @@ bool FHawkeyeTokensTwoMeleeOnNormal::RunTest(const FString& Parameters)
 {
 	using namespace HawkeyeTokenTest;
 	// Two fists thugs on either side of her (gameplay-semantics.md, "Staying in the fight", decision 11): on Normal both
-	// may hold a token, their blows still the impact interval apart; on Story and Hard they share one, as before.
+	// may hold a token, their blows still the impact interval apart; on Hard too (never easier than Normal for a pair);
+	// on Story they share one, as before.
 	for (const EHawkeyeDifficulty Difficulty : {EHawkeyeDifficulty::Story, EHawkeyeDifficulty::Normal, EHawkeyeDifficulty::Hard})
 	{
 		FHawkeyeScopedSettingsOverride Level(On(Difficulty));
@@ -637,7 +638,7 @@ bool FHawkeyeTokensTwoMeleeOnNormal::RunTest(const FString& Parameters)
 		const float Interval = UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::ImpactIntervalSeconds);
 		AddInfo(FString::Printf(TEXT("%s: budget %d for two; at most %d swinging at once, blows at least %.2f s apart."), *Name, Budget,
 			Fight.MostMeleeAtOnce, Fight.ShortestImpactGap));
-		TestEqual(Name + TEXT(": the group budget for two"), Budget, Difficulty == EHawkeyeDifficulty::Normal ? 2 : 1);
+		TestEqual(Name + TEXT(": the group budget for two"), Budget, Difficulty == EHawkeyeDifficulty::Story ? 1 : 2);
 		TestEqual(Name + TEXT(": that many swing at once"), Fight.MostMeleeAtOnce, Budget);
 		TestTrue(Name + TEXT(": no two blows land closer than the impact interval (one step of slack)"),
 			Fight.ShortestImpactGap >= Interval - 0.051f);
@@ -720,10 +721,11 @@ bool FHawkeyeTokensGroupScale::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Nobody on it yet: one, so the first to ask can be granted"), R::ScaleBudgetForGroup(2, 0, 0.5f), 1);
 	TestEqual(TEXT("A whole share: the budget"), R::ScaleBudgetForGroup(2, 2, 1.f), 2);
 
-	// In the subsystem, Hard (Normal until 2026-12-01, when Normal's whole share let two thugs both hold one): two melee
-	// thugs never hold together; a third makes room for a second.
+	// In the subsystem, Story (the one difficulty that still shares; this ran on Normal before 2026-12-01): two melee
+	// thugs never hold together, and a third changes nothing on Story's budget of one. The rule's "a third makes room
+	// for a second" is the pure cases above (Normal's 2 at a 0.5 share).
 	using namespace HawkeyeTokenTest;
-	FHawkeyeScopedSettingsOverride Hard(On(EHawkeyeDifficulty::Hard));
+	FHawkeyeScopedSettingsOverride Story(On(EHawkeyeDifficulty::Story));
 	const FHawkeyeTestWorld TestWorld;
 	UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
 	ACharacter* Kate = SpawnBody(TestWorld, FVector::ZeroVector);
@@ -738,8 +740,9 @@ bool FHawkeyeTokensGroupScale::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The first of two"), Tokens->RequestToken(Front, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
 	TestFalse(TEXT("Not the second of two"), Tokens->RequestToken(Behind, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
 	Tokens->RequestToken(Side, Kate, EHawkeyeAttackKind::Melee, false);
-	TestTrue(TEXT("With a third in the fight, the one behind her too"),
+	TestFalse(TEXT("Nor with a third in the fight: Story's one"),
 		Tokens->RequestToken(Behind, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
+	TestEqual(TEXT("Story's budget for three"), Tokens->GetBudgetView(Kate, EHawkeyeAttackKind::Melee).Budget, 1);
 	return true;
 }
 
