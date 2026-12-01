@@ -130,7 +130,8 @@
     "perfectDodgeSeconds": 0.1,
     "softLockAngleDegrees": 60,
     "softLockRange": 400,
-    "softTurnSeconds": 0.1
+    "softTurnSeconds": 0.1,
+    "strikeNoiseLoudness": 1
   },
   "DA_MoveSet_Kate": {
     "comboEnderFinisherSeconds": 1,
@@ -263,7 +264,8 @@
     "perfectDodgeSeconds": 0.1,
     "softLockAngleDegrees": 60,
     "softLockRange": 400,
-    "softTurnSeconds": 0.1
+    "softTurnSeconds": 0.1,
+    "strikeNoiseLoudness": 1
   },
   "DA_ThugProfile_Archer": {
     "_thug_class": "/Game/Blueprints/Bosses/BP_Archer.BP_Archer_C",
@@ -429,7 +431,7 @@
     },
     "shotsBeforeCover": 3,
     "sightConfirmSeconds": 0.6,
-    "squadAlertDelay": 1.5,
+    "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
     "staggerSeconds": 0.5
   },
@@ -597,7 +599,7 @@
     },
     "shotsBeforeCover": 3,
     "sightConfirmSeconds": 0.6,
-    "squadAlertDelay": 1.5,
+    "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
     "staggerSeconds": 0.5
   },
@@ -765,7 +767,7 @@
     },
     "shotsBeforeCover": 3,
     "sightConfirmSeconds": 0.6,
-    "squadAlertDelay": 1.5,
+    "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
     "staggerSeconds": 0.5
   },
@@ -933,7 +935,7 @@
     },
     "shotsBeforeCover": 3,
     "sightConfirmSeconds": 0.6,
-    "squadAlertDelay": 1.5,
+    "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
     "staggerSeconds": 0.5
   },
@@ -1101,7 +1103,7 @@
     },
     "shotsBeforeCover": 3,
     "sightConfirmSeconds": 0.6,
-    "squadAlertDelay": 1.5,
+    "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
     "staggerSeconds": 0.5
   }
