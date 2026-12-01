@@ -89,14 +89,14 @@
       "build": true,
       "tests": ["Hawkeye.Melee", "Hawkeye.Takedown", "Hawkeye.Dodge", "Hawkeye.Fight", "Hawkeye.Tokens", "Hawkeye.Bow", "Hawkeye.Arrow",
                 "Hawkeye.ReturnFlight", "Hawkeye.AimAssist", "Hawkeye.Weapon", "Hawkeye.CombatAnim", "Hawkeye.HitContact", "Hawkeye.HitStagger",
-                "Hawkeye.Health", "Hawkeye.Death", "Hawkeye.BossPhase", "Hawkeye.CombatDebug"],
+                "Hawkeye.Health", "Hawkeye.Death", "Hawkeye.BossPhase", "Hawkeye.CombatDebug", "Hawkeye.CombatTuning"],
       "laps": ["CrimeMugging", "ReindeerGames"]
     },
     {
       "name": "thug and partner AI C++",
       "match": ["Source/Hawkeye/World/Thug*", "Source/Hawkeye/Partner/**"],
       "build": true,
-      "tests": ["Hawkeye.Thug", "Hawkeye.Gunner", "Hawkeye.Archer", "Hawkeye.Heavy", "Hawkeye.Partner", "Hawkeye.Tokens", "Hawkeye.Fight", "Hawkeye.HitStagger", "Hawkeye.PropGrip"],
+      "tests": ["Hawkeye.Thug", "Hawkeye.Gunner", "Hawkeye.Archer", "Hawkeye.Heavy", "Hawkeye.Partner", "Hawkeye.Tokens", "Hawkeye.Fight", "Hawkeye.HitStagger", "Hawkeye.PropGrip", "Hawkeye.CombatTuning"],
       "risky": true,
       "laps": ["Campaign", "CrimeAmbush"]
     },

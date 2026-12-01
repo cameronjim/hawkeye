@@ -21,6 +21,7 @@ class AGrappleAnchor;
 class AThugAIController;
 class UArrowDefinition;
 class UBoxComponent;
+class UCombatMoveSet;
 class UFlashbackDefinition;
 class UHealthComponent;
 class UInventoryComponent;
@@ -273,6 +274,13 @@ public:
 	void HandleMeleeLanded(AActor* HitActor, float DamageDealt, FName AttackName);
 };
 
+/** A thug of a class of his own: the stand-in for a child Blueprint (a boss, a chapter's crew) in the combat tuning tests. */
+UCLASS()
+class HAWKEYE_API AHawkeyeTestThug : public AThugCharacter
+{
+	GENERATED_BODY()
+};
+
 /**
  * Kate with her protected aim state opened up. Sprinting and the FOV blend are driven by the
  * input handlers and Tick in the real game, neither of which a headless test can run.
@@ -283,6 +291,14 @@ class HAWKEYE_API AHawkeyeAimTestCharacter : public AHawkeyeCharacter
 	GENERATED_BODY()
 
 public:
+	/** The combat tuning tests' way in to her melee values and her move set. */
+	void TestSetMoveSet(UCombatMoveSet* InMoveSet) { MoveSet = InMoveSet; }
+	void TestApplyMoveSet() { ApplyMoveSet(); }
+	float TestGetDodgeDistance() const { return DodgeDistance; }
+	float TestGetParryRange() const { return ParryRange; }
+	float TestGetLightDamage() const { return LightAttack.Damage; }
+	float TestGetHeavyDamage() const { return HeavyAttack.Damage; }
+
 	/** Stands in for Input_SprintStarted / Input_SprintCompleted. */
 	void TestSetSprinting(bool bInSprinting);
 
