@@ -2274,6 +2274,7 @@ bool AHawkeyeCharacter::StartLightAttack()
 			&& (Combo.IsChainOpen() || MeleeComponent->IsHitWindowOpen()))
 		{
 			bLightBuffered = true;
+			NoteCombatPress(HawkeyeCombatPress::Light, ECombatPressOutcome::Buffered, FName(TEXT("chain")));
 			return true;
 		}
 		// The end of any other recovery (a heavy's, a light's whose chain has closed): the press is kept and goes the moment
@@ -2282,8 +2283,10 @@ bool AHawkeyeCharacter::StartLightAttack()
 		if (MeleeComponent->GetPhase() == EMeleePhase::Recover && MeleeComponent->GetPhaseRemaining() <= LightBufferSeconds)
 		{
 			bLightBuffered = true;
+			NoteCombatPress(HawkeyeCombatPress::Light, ECombatPressOutcome::Buffered, FName(TEXT("end of recovery")));
 			return true;
 		}
+		NoteCombatPress(HawkeyeCombatPress::Light, ECombatPressOutcome::Refused, FindCombatRefusal(HawkeyeCombatPress::Light));
 		return false;
 	}
 	return StartComboLight();
@@ -2332,9 +2335,11 @@ FHawkeyeMeleeAttack AHawkeyeCharacter::GetComboAttack(int32 Step) const
 
 bool AHawkeyeCharacter::StartMelee(const FHawkeyeMeleeAttack& Attack, EHawkeyeStrikePose Pose)
 {
+	const FName PressName = Pose == EHawkeyeStrikePose::Heavy ? HawkeyeCombatPress::Heavy : HawkeyeCombatPress::Light;
 	if (!MeleeComponent || !MeleeComponent->CanStartAttack() || IsLockedOutByTakedown() || IsZipping()
 		|| IsTraversing() || IsDodging() || IsStaggered() || IsDrawingBow() || bDowned)
 	{
+		NoteCombatPress(PressName, ECombatPressOutcome::Refused, FindCombatRefusal(PressName));
 		return false;
 	}
 
@@ -2366,8 +2371,10 @@ bool AHawkeyeCharacter::StartMelee(const FHawkeyeMeleeAttack& Attack, EHawkeyeSt
 	MeleeComponent->SetNextAttackTarget(Target);
 	if (!MeleeComponent->StartAttack(Attack))
 	{
+		NoteCombatPress(PressName, ECombatPressOutcome::Refused, FName(TEXT("melee component refused")));
 		return false;
 	}
+	NoteCombatPress(PressName, ECombatPressOutcome::Started, Attack.Name);
 	// The pick gets a thin ring at his feet for the swing (nobody: whatever was marked goes).
 	MeleeTargetMarker.Mark(Target);
 	// The clip is the arms; the strike pose is what stands in for one.
@@ -2913,6 +2920,7 @@ bool AHawkeyeCharacter::TryParry()
 	// "Reduce flashing" draws the ring at 30%: a smaller flash, the same read.
 	UHawkeyeVfxSubsystem::SpawnAt(this, ParryVfx, Contact, (-To).Rotation(), UHawkeyeVfxSubsystem::ParryEvent, FlashScale);
 	ApplyTimeWarp(ParryHitStopSeconds, HitStopTimeDilation);
+	NoteCombatPress(HawkeyeCombatPress::Parry, ECombatPressOutcome::Started);
 	UE_LOG(LogHawkeye, Log, TEXT("%s: parried %s's %s from %.0f cm (%d parries)."), *GetNameSafe(this), *GetNameSafe(Thug),
 		Kind == EHawkeyeParryKind::Burst ? TEXT("burst") : (Kind == EHawkeyeParryKind::Bash ? TEXT("bash") : TEXT("swing")),
 		FVector::Dist2D(Thug->GetActorLocation(), GetActorLocation()), ParryCount);
@@ -2931,11 +2939,13 @@ bool AHawkeyeCharacter::TryFinisher()
 	if (!FinisherComponent || IsLockedOutByTakedown() || IsZipping() || IsTraversing() || IsStaggered() || IsDodging()
 		|| bDowned || (HealthComponent && !HealthComponent->IsAlive()))
 	{
+		NoteCombatPress(HawkeyeCombatPress::Finisher, ECombatPressOutcome::Refused, FindCombatRefusal(HawkeyeCombatPress::Finisher));
 		return false;
 	}
 	const bool bBowOut = BowComponent && BowComponent->GetBow() && (BowComponent->IsBowRaised() || IsDrawingBow());
 	if (!FinisherComponent->FindTarget())
 	{
+		NoteCombatPress(HawkeyeCombatPress::Finisher, ECombatPressOutcome::Refused, FName(TEXT("no open target")));
 		return false;
 	}
 	if (MeleeComponent)
@@ -2949,7 +2959,10 @@ bool AHawkeyeCharacter::TryFinisher()
 		BowComponent->CancelDraw();
 	}
 	EndSlide();
-	return FinisherComponent->TryFinisher(bBowOut);
+	const bool bFinishing = FinisherComponent->TryFinisher(bBowOut);
+	NoteCombatPress(HawkeyeCombatPress::Finisher, bFinishing ? ECombatPressOutcome::Started : ECombatPressOutcome::Refused,
+		bFinishing ? NAME_None : FName(TEXT("finisher component refused")));
+	return bFinishing;
 }
 
 void AHawkeyeCharacter::HandleFinisherStarted(AActor* Target, EHawkeyeFinisherStyle Style)
@@ -2988,13 +3001,17 @@ bool AHawkeyeCharacter::TryDodge(FVector WorldDirection)
 	if (!Movement || Direction.IsNearlyZero() || bIsSprinting || IsDodging() || DodgeCooldownRemaining > 0.f
 		|| IsLockedOutByTakedown() || IsZipping() || IsTraversing() || IsStaggered() || IsRolling())
 	{
+		NoteCombatPress(HawkeyeCombatPress::Dodge, ECombatPressOutcome::Refused,
+			Direction.IsNearlyZero() ? FName(TEXT("no direction")) : FindCombatRefusal(HawkeyeCombatPress::Dodge));
 		return false;
 	}
 	// On the ground only; a test world's character has no floor, so falling is the one refusal.
 	if (Movement->IsFalling() || Movement->IsFlying())
 	{
+		NoteCombatPress(HawkeyeCombatPress::Dodge, ECombatPressOutcome::Refused, FName(TEXT("in the air")));
 		return false;
 	}
+	NoteCombatPress(HawkeyeCombatPress::Dodge, ECombatPressOutcome::Started);
 
 	if (MeleeComponent)
 	{
@@ -3887,10 +3904,129 @@ bool AHawkeyeCharacter::IsLockedOutByTakedown() const
 	return bScriptedLock || (TakedownComponent && TakedownComponent->IsPerformingTakedown()) || IsPerformingFinisher();
 }
 
+void AHawkeyeCharacter::NoteCombatPress(FName Action, ECombatPressOutcome Outcome, FName Reason)
+{
+	const UWorld* World = GetWorld();
+	CombatInputHistory.Note(World ? World->GetTimeSeconds() : 0.0, Action, Outcome, Reason);
+	if (Outcome == ECombatPressOutcome::Refused)
+	{
+		UE_LOG(LogHawkeye, Verbose, TEXT("%s: %s press refused: %s."), *GetNameSafe(this), *Action.ToString(), *Reason.ToString());
+	}
+}
+
+FHawkeyeCombatDebugState AHawkeyeCharacter::GetCombatDebugState() const
+{
+	FHawkeyeCombatDebugState State;
+	State.DodgeRemaining = DodgeRemaining;
+	State.DodgeInvulnerableRemaining = DodgeInvulnerableRemaining;
+	State.DodgeCooldownRemaining = DodgeCooldownRemaining;
+	State.StaggerRemaining = StaggerRemaining;
+	State.ParryBufferRemaining = ParryBufferRemaining;
+	State.bLightBuffered = bLightBuffered;
+	State.bChainOpen = Combo.IsChainOpen();
+	State.bDowned = bDowned;
+	State.bScriptedLock = bScriptedLock;
+	State.NextChainStep = Combo.GetNextStep();
+	State.ComboCount = Combo.GetCount();
+	return State;
+}
+
+FName AHawkeyeCharacter::FindCombatRefusal(FName Action) const
+{
+	const bool bStrike = Action == HawkeyeCombatPress::Light || Action == HawkeyeCombatPress::Heavy;
+	const bool bParry = Action == HawkeyeCombatPress::Parry;
+	const bool bDodge = Action == HawkeyeCombatPress::Dodge;
+	const bool bFinisher = Action == HawkeyeCombatPress::Finisher;
+	const bool bDraw = Action == HawkeyeCombatPress::Draw;
+	// Each line is a condition of the guard in StartMelee, TryParry, TryDodge, TryFinisher or Input_FirePressed, in their order.
+	if (bStrike && MeleeComponent && !MeleeComponent->CanStartAttack())
+	{
+		if (MeleeComponent->IsWindingUp())
+		{
+			return FName(TEXT("own windup"));
+		}
+		return MeleeComponent->IsHitWindowOpen() ? FName(TEXT("own hit window")) : FName(TEXT("own recovery"));
+	}
+	if (bParry && MeleeComponent && MeleeComponent->IsWindingUp() && !bParryOverOwnWindup)
+	{
+		return FName(TEXT("own windup"));
+	}
+	if (bDraw && bQuiverWheelOpen)
+	{
+		return FName(TEXT("quiver wheel open"));
+	}
+	if (bDodge && bIsSprinting)
+	{
+		return FName(TEXT("sprinting"));
+	}
+	if (bDodge && IsDodging())
+	{
+		return FName(TEXT("already dodging"));
+	}
+	if (bDodge && DodgeCooldownRemaining > 0.f)
+	{
+		return FName(TEXT("dodge cooldown"));
+	}
+	if (bScriptedLock)
+	{
+		return FName(TEXT("scripted lock"));
+	}
+	if (TakedownComponent && TakedownComponent->IsPerformingTakedown())
+	{
+		return FName(TEXT("takedown"));
+	}
+	if (IsPerformingFinisher())
+	{
+		return FName(TEXT("finisher"));
+	}
+	if (bDraw && IsMeleeAttacking())
+	{
+		return FName(TEXT("melee attacking"));
+	}
+	if (!bDraw && IsZipping())
+	{
+		return FName(TEXT("zipping"));
+	}
+	if (!bDraw && IsTraversing())
+	{
+		return FName(TEXT("traversing"));
+	}
+	if (!bDodge && IsDodging())
+	{
+		return FName(TEXT("dodging"));
+	}
+	if (IsStaggered())
+	{
+		return FName(TEXT("staggered"));
+	}
+	if ((bStrike || bParry) && IsDrawingBow())
+	{
+		return FName(TEXT("drawing the bow"));
+	}
+	if (bDodge && IsRolling())
+	{
+		return FName(TEXT("landing roll"));
+	}
+	if (!bDodge && bDowned)
+	{
+		return FName(TEXT("downed"));
+	}
+	if (bFinisher && HealthComponent && !HealthComponent->IsAlive())
+	{
+		return FName(TEXT("dead"));
+	}
+	if (bDraw && (IsZipping() || IsTraversing()))
+	{
+		return IsZipping() ? FName(TEXT("zipping")) : FName(TEXT("traversing"));
+	}
+	return NAME_None;
+}
+
 void AHawkeyeCharacter::Input_FirePressed(const FInputActionValue& /*Value*/)
 {
 	if (bQuiverWheelOpen || IsLockedOutByTakedown() || IsMeleeAttacking() || IsDodging() || IsStaggered() || bDowned)
 	{
+		NoteCombatPress(HawkeyeCombatPress::Draw, ECombatPressOutcome::Refused, FindCombatRefusal(HawkeyeCombatPress::Draw));
 		return;
 	}
 
@@ -3901,7 +4037,13 @@ void AHawkeyeCharacter::Input_FirePressed(const FInputActionValue& /*Value*/)
 	{
 		if (!IsZipping() && !IsTraversing())
 		{
-			BowComponent->StartDraw();
+			const bool bDrawing = BowComponent->StartDraw();
+			NoteCombatPress(HawkeyeCombatPress::Draw, bDrawing ? ECombatPressOutcome::Started : ECombatPressOutcome::Refused,
+				bDrawing ? NAME_None : FName(TEXT("bow refused")));
+		}
+		else
+		{
+			NoteCombatPress(HawkeyeCombatPress::Draw, ECombatPressOutcome::Refused, FindCombatRefusal(HawkeyeCombatPress::Draw));
 		}
 		return;
 	}

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Audio/HawkeyeAudioTypes.h"
+#include "Combat/CombatDebug.h"
 #include "Combat/CombatReadability.h"
 #include "Combat/FinisherComponent.h"
 #include "Combat/MeleeCombo.h"
@@ -799,6 +800,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Hawkeye|Melee")
 	int32 GetParryCount() const { return ParryCount; }
+
+	/** Her last presses and what came of each, for the combat overlay (hawkeye.DebugCombat) and the tests. */
+	const FCombatInputHistory& GetCombatInputHistory() const { return CombatInputHistory; }
+
+	/**
+	 * Why a strike, a parry, a dodge, a finisher or a draw is refused now, by the first rule in its guard that holds
+	 * (HawkeyeCombatPress names the actions); none when its guard would let it through. The overlay's "refused: ..." text.
+	 */
+	FName FindCombatRefusal(FName Action) const;
+
+	/** Her dodge, stagger and buffer clocks and her chain, for the overlay. */
+	FHawkeyeCombatDebugState GetCombatDebugState() const;
 
 	UFUNCTION(BlueprintPure, Category = "Hawkeye|Dodge")
 	int32 GetPerfectDodgeCount() const { return PerfectDodgeCount; }
@@ -2352,6 +2365,11 @@ private:
 
 	int32 ParryCount = 0;
 	int32 PerfectDodgeCount = 0;
+
+	/** The overlay's input history: every press that reached a combat handler and what came of it. */
+	FCombatInputHistory CombatInputHistory;
+
+	void NoteCombatPress(FName Action, ECombatPressOutcome Outcome, FName Reason = NAME_None);
 	int32 DodgeCount = 0;
 	int32 HitsTakenCount = 0;
 	float DamageTakenTotal = 0.f;
