@@ -741,6 +741,15 @@ def process_clip(clip, anim, source, source_mesh, retargeters, targets, output_o
             results.append({"clip": clip, "anim": anim, "target": target_name, "sequence": seq, "montage": None,
                             "fresh": how == "retargeted"})
             continue
+        if clip.get("locomotion"):
+            # A locomotion loop (the thugs' strafes): the thug's locomotion switch plays the sequence itself, so no montage.
+            # create_world_blueprints.py puts it on the Blueprint's Strafe*Anim properties by its A_ name.
+            c.log("created" if how == "retargeted" else "exists", where, "locomotion loop {0} for {1}".format(
+                clip.get("file", ""), ",".join(characters)))
+            report_pose(clip, seq, target_name)
+            results.append({"clip": clip, "anim": anim, "target": target_name, "sequence": seq, "montage": None,
+                            "fresh": how == "retargeted"})
+            continue
         montage, built = build_montage(seq, out_folder + "/" + montage_name, layout, root_motion, characters, source["name"],
                                        fresh_sequence=how == "retargeted")
         if montage is None:
