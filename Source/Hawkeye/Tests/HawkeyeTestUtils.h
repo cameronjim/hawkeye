@@ -298,6 +298,7 @@ public:
 	float TestGetParryRange() const { return ParryRange; }
 	float TestGetLightDamage() const { return LightAttack.Damage; }
 	float TestGetHeavyDamage() const { return HeavyAttack.Damage; }
+	const FHawkeyeMeleeAttack& TestGetHeavyAttack() const { return HeavyAttack; }
 
 	/** Stands in for Input_SprintStarted / Input_SprintCompleted. */
 	void TestSetSprinting(bool bInSprinting);
