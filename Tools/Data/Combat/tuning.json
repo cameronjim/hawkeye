@@ -299,6 +299,9 @@
     "burstPauseSeconds": 1,
     "closeQuartersRange": 180,
     "combatTurnRateDegreesPerSecond": 540,
+    "dazeGuardSeconds": 4,
+    "dazeHitsNeeded": 1,
+    "dazeSeconds": 1,
     "engageRange": 1200,
     "fistsAttack": {
       "animRole": "Light1",
@@ -397,6 +400,7 @@
       "windupSeconds": 0.5
     },
     "pistolWhipCooldownSeconds": 1.5,
+    "postDazeLockoutSeconds": 0.4,
     "pressedMemorySeconds": 1.5,
     "pressedRadius": 250,
     "retreatMaxSeconds": 3,
@@ -433,7 +437,7 @@
     "sightConfirmSeconds": 0.6,
     "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
-    "staggerSeconds": 0.5
+    "staggerSeconds": 0.35
   },
   "DA_ThugProfile_Bat": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
@@ -467,6 +471,9 @@
     "burstPauseSeconds": 1,
     "closeQuartersRange": 180,
     "combatTurnRateDegreesPerSecond": 540,
+    "dazeGuardSeconds": 4,
+    "dazeHitsNeeded": 1,
+    "dazeSeconds": 1,
     "engageRange": 1200,
     "fistsAttack": {
       "animRole": "Light1",
@@ -565,6 +572,7 @@
       "windupSeconds": 0.5
     },
     "pistolWhipCooldownSeconds": 1.5,
+    "postDazeLockoutSeconds": 0.4,
     "pressedMemorySeconds": 1.5,
     "pressedRadius": 250,
     "retreatMaxSeconds": 3,
@@ -601,7 +609,7 @@
     "sightConfirmSeconds": 0.6,
     "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
-    "staggerSeconds": 0.5
+    "staggerSeconds": 0.35
   },
   "DA_ThugProfile_Fists": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
@@ -635,6 +643,9 @@
     "burstPauseSeconds": 1,
     "closeQuartersRange": 180,
     "combatTurnRateDegreesPerSecond": 540,
+    "dazeGuardSeconds": 4,
+    "dazeHitsNeeded": 1,
+    "dazeSeconds": 1,
     "engageRange": 1200,
     "fistsAttack": {
       "animRole": "Light1",
@@ -733,6 +744,7 @@
       "windupSeconds": 0.5
     },
     "pistolWhipCooldownSeconds": 1.5,
+    "postDazeLockoutSeconds": 0.4,
     "pressedMemorySeconds": 1.5,
     "pressedRadius": 250,
     "retreatMaxSeconds": 3,
@@ -769,7 +781,7 @@
     "sightConfirmSeconds": 0.6,
     "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
-    "staggerSeconds": 0.5
+    "staggerSeconds": 0.35
   },
   "DA_ThugProfile_Gunner": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
@@ -803,6 +815,9 @@
     "burstPauseSeconds": 1,
     "closeQuartersRange": 180,
     "combatTurnRateDegreesPerSecond": 540,
+    "dazeGuardSeconds": 4,
+    "dazeHitsNeeded": 1,
+    "dazeSeconds": 1,
     "engageRange": 1200,
     "fistsAttack": {
       "animRole": "Light1",
@@ -901,6 +916,7 @@
       "windupSeconds": 0.5
     },
     "pistolWhipCooldownSeconds": 1.5,
+    "postDazeLockoutSeconds": 0.4,
     "pressedMemorySeconds": 1.5,
     "pressedRadius": 250,
     "retreatMaxSeconds": 3,
@@ -937,7 +953,7 @@
     "sightConfirmSeconds": 0.6,
     "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
-    "staggerSeconds": 0.5
+    "staggerSeconds": 0.35
   },
   "DA_ThugProfile_Heavy": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug_Heavy.BP_Thug_Heavy_C",
@@ -971,6 +987,9 @@
     "burstPauseSeconds": 1,
     "closeQuartersRange": 180,
     "combatTurnRateDegreesPerSecond": 540,
+    "dazeGuardSeconds": 4,
+    "dazeHitsNeeded": 3,
+    "dazeSeconds": 1,
     "engageRange": 1200,
     "fistsAttack": {
       "animRole": "Light1",
@@ -1069,6 +1088,7 @@
       "windupSeconds": 0.5
     },
     "pistolWhipCooldownSeconds": 1.5,
+    "postDazeLockoutSeconds": 0.4,
     "pressedMemorySeconds": 1.5,
     "pressedRadius": 250,
     "retreatMaxSeconds": 3,
@@ -1105,6 +1125,6 @@
     "sightConfirmSeconds": 0.6,
     "squadAlertDelay": 0.4,
     "squadAlertRadius": 1500,
-    "staggerSeconds": 0.5
+    "staggerSeconds": 0.35
   }
 }
