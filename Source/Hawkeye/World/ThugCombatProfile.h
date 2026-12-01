@@ -32,6 +32,9 @@ struct HAWKEYE_API FThugCombatTuning
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
 	FHawkeyeMeleeAttack HeavySwingAttack;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
+	FHawkeyeMeleeAttack PistolWhipAttack;
+
 	// --- Being hit (AThugCharacter) ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
@@ -109,6 +112,23 @@ struct HAWKEYE_API FThugCombatTuning
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gunner", meta = (ClampMin = "0.0"))
 	float RetreatMaxSeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gunner", meta = (ClampMin = "0.0"))
+	float CloseQuartersRange = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gunner", meta = (ClampMin = "0.0"))
+	float PistolWhipCooldownSeconds = 0.f;
+
+	// --- Staying in the fight (AThugAIController) ---
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fight", meta = (ClampMin = "0.0"))
+	float PressedMemorySeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fight", meta = (ClampMin = "0.0"))
+	float PressedRadius = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fight", meta = (ClampMin = "0.0"))
+	float CombatTurnRateDegreesPerSecond = 0.f;
 
 	// --- Noticing and telling the others (AThugAIController) ---
 
