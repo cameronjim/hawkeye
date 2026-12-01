@@ -2170,6 +2170,49 @@ A read-only view of a fight, so a bad exchange can explain itself. It changes no
 - The wording is `HawkeyeCombatDebug` (pure), the lines are `UCombatDebugSubsystem::BuildPlayerLines` and
   `BuildThugLines`; tests: `Hawkeye.CombatDebug.*`.
 
+## Combat tuning assets (built 2026-12-01, phase C3 of docs/research/PLAN_COMBAT.md)
+
+A combat number is changed in a data asset in the editor and felt on the next Play, with no rebuild. Nothing here changes a
+number: each asset starts as a capture of today's values.
+
+- **What they hold.** `UCombatMoveSet` (`DA_MoveSet_Kate`, `DA_MoveSet_Clint`; `Source/Hawkeye/Combat/CombatMoveSet.h`): her
+  four strikes, combo ender and soft turn, the light buffer and heavy hold, the target-assist numbers, parry, dodge, perfect
+  dodge and the camera's reaction to a landed blow. `UThugCombatProfile` (`DA_ThugProfile_Fists`, `_Bat`, `_Gunner`, `_Heavy`,
+  `_Archer`; `Source/Hawkeye/World/ThugCombatProfile.h`): his attacks, stagger, shove, knockdown and get-up, and the
+  controller's rush, melee ring, back-off, cooldown, gunner range, burst and retreat, sight confirmation and squad alert.
+  Both are `UHawkeyeTuningAsset` (`CombatTuning.h`) and live in `/Game/Blueprints/Combat/`.
+- **Copy by name.** Every property of the asset's struct has the name and type of a `UPROPERTY` on the character (a thug's
+  are on `AThugCharacter` or `AThugAIController`), and the asset copies by that name, in both directions: `CaptureFromClass`
+  reads a class's defaults, `ApplyTo` writes them onto an instance. A name with no same-typed property on the target is
+  unmatched: the capture logs an Error and the create script fails the asset, and `Hawkeye.CombatTuning.*` fails. Rename a
+  tuned property on the character and the test tells you the asset's struct needs the same rename. Never change the
+  character's property to suit the asset.
+- **When they apply.** A character reads `MoveSet` first thing in `BeginPlay` (`ApplyMoveSet`), before
+  `ApplyTuningToComponents`, so the asset wins over the constructor and the Blueprint's defaults. A thug reads
+  `CombatProfiles[Weapon]` first thing in `BeginPlay` and `AThugAIController::OnPossess` calls the same
+  `ApplyCombatProfile` right after `Super::OnPossess`, so his controller's values are in before it reads them. Each of the
+  pawn and the controller is given the values at most once: `UBossFightSubsystem` overwrites some of them on a boss after he
+  spawns, and a second application must not undo that. Each application logs one line at Log.
+- **Exact class only.** A thug profile applies only to a thug whose class is the one it was captured from
+  (`ThugClass`, `AppliesTo`). A child Blueprint (a boss, a chapter's crew) inherits its parent's `CombatProfiles` map but
+  none of the entries was captured from its class, so he keeps his own values until he is given a profile of his own. A
+  profile that applied to children would silently overwrite every value a boss Blueprint sets.
+- **Empty means nothing.** `bHasValues` is false until a capture or an import fills the asset. An asset without values, or no
+  asset, applies nothing: unit tests and a run without content keep the constructor's numbers.
+- **The JSON.** `Tools/Editor/export_combat_tuning.py` writes every asset's values to `Tools/Data/Combat/tuning.json` (one
+  object keyed by asset name, plus `_thug_class` for a profile; keys sorted, floats in their shortest 32-bit text, written
+  only when it changed). `Tools/Editor/create_combat_data.py`, a step of `create_all.py`, creates a missing asset from the
+  capture and then lays that file's entry over it, so a fresh clone gets what was tuned. **It never overwrites an asset that
+  exists.** When an existing asset differs from the file it logs one `differs` line: run the export to keep the editor's
+  values, or set `HAWKEYE_TUNING_FORCE=1` and run it again to take the file's. It also names the assets on `BP_Kate`,
+  `BP_Clint`, `BP_Thug`, `BP_Thug_Heavy` and `BP_Archer`. The routine for a tuning session: change the asset, Play, run
+  the export, commit the JSON.
+- **Not in them yet.** The perception radii (`SightRadius` and the rest are read when the controller is constructed, before
+  any profile could apply). The difficulty table (`DifficultySubsystem.cpp`) stays in code. The token budgets and the boss
+  move set (`UBossDefinition`, already an asset).
+- Tests: `Hawkeye.CombatTuning.*` (names match, JSON round trip, empty asset, applying, the exact-class and once rules) and
+  `Tools/Editor/test_combat_tuning.py` (the file's merging, comparing and never-overwrite decision).
+
 ## Attack tokens (built 2026-11-10; group pressure pass the same day)
 Rules in `Source/Hawkeye/Combat/CombatTokenRules.h` (pure, tested by `Hawkeye.Tokens.*`); the state is
 `UCombatTokenSubsystem`, one per world. Before tokens every thug swung and fired on his own clock, so four of them
