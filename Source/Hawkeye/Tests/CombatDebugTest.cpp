@@ -1,7 +1,10 @@
 #include "Combat/CombatDebug.h"
 #include "Combat/CombatDebugSubsystem.h"
+#include "Combat/HealthComponent.h"
 #include "Combat/MeleeComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "Player/HawkeyeCharacter.h"
 #include "Tests/HawkeyeTestUtils.h"
@@ -167,6 +170,52 @@ bool FHawkeyeCombatDebugLines::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Each thug names his weapon"), Thugs[1].Contains(TEXT("[bat]")) && Thugs[2].Contains(TEXT("[bat]")));
 	TestTrue(TEXT("And that he is alerted"), Thugs[1].Contains(TEXT("Alerted")));
 	TestTrue(TEXT("Not having asked, he holds nothing"), Thugs[1].Contains(TEXT("token: no ask")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeCombatDebugDazedThug, "Hawkeye.CombatDebug.DazedThug", HawkeyeCombatDebugTest::Flags)
+
+bool FHawkeyeCombatDebugDazedThug::RunTest(const FString& Parameters)
+{
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeAimTestCharacter* Kate = HawkeyeCombatDebugTest::SpawnKate(TestWorld);
+	UWorld* World = Kate ? Kate->GetWorld() : nullptr;
+	UCombatDebugSubsystem* Debug = World ? NewObject<UCombatDebugSubsystem>(World) : nullptr;
+	APlayerController* PC = Cast<APlayerController>(
+		TestWorld.SpawnActor(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator));
+	if (!Kate || !Debug || !PC)
+	{
+		AddError(TEXT("Failed to spawn Kate, a player controller or the debug subsystem."));
+		return false;
+	}
+	if (!PC->PlayerState)
+	{
+		PC->InitPlayerState();
+	}
+	PC->Possess(Kate);
+	TestEqual(TEXT("The duel spawns one"), Debug->SpawnDuel(*Kate, nullptr, FName(TEXT("fists")), 1), 1);
+	AThugCharacter* Thug = nullptr;
+	for (TActorIterator<AThugCharacter> It(World); It && !Thug; ++It)
+	{
+		Thug = *It;
+	}
+	if (!TestNotNull(TEXT("The thug"), Thug))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Nothing about a daze before a hit"),
+		Debug->BuildThugLines(*Kate).Last().Contains(TEXT("DAZED")) || Debug->BuildThugLines(*Kate).Last().Contains(TEXT("daze lockout")));
+
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("A flinch first"), Debug->BuildThugLines(*Kate).Last().Contains(TEXT("STAGGERED")));
+	Thug->UpdateStaggerForTest(0.4f);
+	TestTrue(TEXT("Dazed"), Thug->IsDazed());
+	const FString Dazed = Debug->BuildThugLines(*Kate).Last();
+	TestTrue(TEXT("The line says DAZED with the seconds left"), Dazed.Contains(TEXT("DAZED 1.00s")));
+	Thug->UpdateStaggerForTest(1.f);
+	const FString Breath = Debug->BuildThugLines(*Kate).Last();
+	TestTrue(TEXT("In the breath, it says so"), Breath.Contains(TEXT("daze lockout 0.40s")));
+	TestFalse(TEXT("And no longer DAZED"), Breath.Contains(TEXT("DAZED")));
 	return true;
 }
 

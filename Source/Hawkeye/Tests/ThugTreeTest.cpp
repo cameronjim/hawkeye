@@ -2,6 +2,7 @@
 #include "Combat/BowComponent.h"
 #include "Combat/BowDefinition.h"
 #include "Combat/CombatTokenSubsystem.h"
+#include "GameFramework/PlayerController.h"
 #include "Combat/HealthComponent.h"
 #include "Combat/MeleeComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -99,6 +100,23 @@ namespace HawkeyeThugTreeTest
 		return Kate;
 	}
 
+	/** An invulnerable Kate under a player controller: the player to a thug's daze rule (the hit must be hers). */
+	static AHawkeyeCharacter* SpawnPlayerKate(const FHawkeyeTestWorld& TestWorld, const FVector& Location)
+	{
+		AHawkeyeCharacter* Kate = SpawnSafeKate(TestWorld, Location);
+		APlayerController* PC = Cast<APlayerController>(
+			TestWorld.SpawnActor(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator));
+		if (Kate && PC)
+		{
+			if (!PC->PlayerState)
+			{
+				PC->InitPlayerState();
+			}
+			PC->Possess(Kate);
+		}
+		return Kate;
+	}
+
 	/**
 	 * One step of Dt as the game runs it for a thug: the world's clock, his stagger, his think and tree, his swing.
 	 * Returns his leaf after it.
@@ -146,7 +164,7 @@ bool FHawkeyeThugTreeCompiles::RunTest(const FString& Parameters)
 	TestTrue(TEXT("And is ready to run"), Built->IsReadyToRun());
 	TestEqual(TEXT("Its shape: priority at the root, the fight by weapon under Attack"),
 		UHawkeyeThugTreeBuilder::DescribeThugStateTree(Built),
-		FString(TEXT("Thug(Stunned, Reposition(BackAway, ArcherZip), Cover(Hide, Relocate, Peek(StepOut, PeekBurst)), "
+		FString(TEXT("Thug(Stunned, Dazed, Reposition(BackAway, ArcherZip), Cover(Hide, Relocate, Peek(StepOut, PeekBurst)), "
 					 "Attack(HoldFire, StandOff, Gunner(CloseQuarters, Approach, TakeCover, Burst), Archer(Draw), "
 					 "Melee(BackOff, Swing, Pressed, HoldRing)), "
 					 "Investigate, Patrol)")));
@@ -631,6 +649,402 @@ bool FHawkeyeThugRingAndBackOff::RunTest(const FString& Parameters)
 	Brain->EndBackOff();
 	TestTrue(TEXT("Done, the movement turns him again"), !Brain->IsBackPedalling() && Thug->GetCharacterMovement()->bOrientRotationToMovement);
 	TestEqual(TEXT("And he is back at his rush speed"), Thug->GetCharacterMovement()->MaxWalkSpeed, Brain->RushSpeed);
+	return true;
+}
+
+// --- The daze (gameplay-semantics.md, "The daze") --------------------------------------------------------------------
+
+namespace HawkeyeThugTreeTest
+{
+	/** A thug 150 cm from a player Kate at the origin, his back to her, alerted to her; false when anything did not spawn. */
+	static bool SetUpDaze(const FHawkeyeTestWorld& TestWorld, EThugWeapon Weapon, AThugCharacter*& OutThug,
+		AThugAIController*& OutBrain, AHawkeyeCharacter*& OutKate)
+	{
+		OutBrain = SpawnThug(TestWorld, FVector(150.f, 0.f, 0.f), Weapon, OutThug);
+		OutKate = SpawnPlayerKate(TestWorld, FVector::ZeroVector);
+		if (!OutBrain || !OutKate || !OutKate->IsPlayerControlled())
+		{
+			return false;
+		}
+		OutBrain->LoseTargetSeconds = 1000.f;
+		Alert(OutBrain, OutKate);
+		TestWorld.AdvanceClock(1.f);
+		return true;
+	}
+
+	/** Steps until the thug's stagger is over (at most 2 s); the seconds that took. */
+	static float StepOutOfStagger(const FHawkeyeTestWorld& TestWorld, AThugAIController* Brain)
+	{
+		float Elapsed = 0.f;
+		while (Brain->GetThug()->IsStaggered() && Elapsed < 2.f)
+		{
+			StepFight(TestWorld, Brain, 0.05f);
+			Elapsed += 0.05f;
+		}
+		return Elapsed;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeAfterFlinch, "Hawkeye.Daze.FlinchThenDazeThenBreath", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeAfterFlinch::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	const UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
+	if (!SetUpDaze(TestWorld, EThugWeapon::Fists, Thug, Brain, Kate) || !Tokens)
+	{
+		AddError(TEXT("Could not spawn the thug and a player-controlled Kate."));
+		return false;
+	}
+	TestEqual(TEXT("A hit stagger is 0.35 s"), Thug->StaggerSeconds, 0.35f);
+	TestEqual(TEXT("A daze is 1 s"), Thug->DazeSeconds, 1.f);
+	TestEqual(TEXT("Guarded 4 s"), Thug->DazeGuardSeconds, 4.f);
+	TestEqual(TEXT("With a 0.4 s breath after"), Thug->PostDazeLockoutSeconds, 0.4f);
+	TestEqual(TEXT("One hit dazes an ordinary thug"), Thug->DazeHitsNeeded, 1);
+	UMeleeComponent* Melee = Thug->GetMeleeComponent();
+
+	// His back is to her. One light hit.
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("A flinch"), Thug->IsStaggered());
+	TestEqual(TEXT("Of 0.35 s"), Thug->GetStaggerRemaining(), 0.35f, 0.001f);
+	TestFalse(TEXT("Not dazed yet"), Thug->IsDazed());
+	TestTrue(TEXT("But the daze is coming"), Thug->IsDazePending());
+	TestFalse(TEXT("The flinch holds no token"), Tokens->HoldsToken(Thug));
+
+	const float Flinch = StepOutOfStagger(TestWorld, Brain);
+	TestEqual(TEXT("The flinch lasted 0.35 s"), Flinch, 0.35f, 0.06f);
+	TestTrue(TEXT("Then he is dazed"), Thug->IsDazed());
+	TestFalse(TEXT("The daze is no longer pending"), Thug->IsDazePending());
+	TestTrue(TEXT("He senses it"), Brain->Senses(EThugSense::Dazed));
+	TestFalse(TEXT("And he is not stunned: a daze is not an incapacity"), Brain->Senses(EThugSense::Stunned));
+	TestFalse(TEXT("Nor incapacitated"), Thug->IsIncapacitated());
+
+	// The daze, step by step.
+	float DazeSeen = 0.f;
+	bool bAlwaysDazedLeaf = true;
+	bool bEverHeld = false;
+	bool bEverAttacked = false;
+	StepFight(TestWorld, Brain, 0.05f);
+	DazeSeen += 0.05f;
+	while (Thug->IsDazed() && DazeSeen < 2.f)
+	{
+		bAlwaysDazedLeaf &= LeafOf(Brain) == HawkeyeThugStates::Dazed;
+		bEverHeld |= Tokens->HoldsToken(Thug);
+		bEverAttacked |= Melee->IsAttacking();
+		if (Thug->GetDazeRemaining() < 0.2f && Thug->GetDazeRemaining() > 0.f)
+		{
+			const FHawkeyeTokenBudgetView View = Tokens->GetBudgetView(Kate, EHawkeyeAttackKind::Melee);
+			TestTrue(TEXT("Late in the daze he is not even asking"), View.Waiters.IndexOfByKey(Thug) == INDEX_NONE);
+		}
+		StepFight(TestWorld, Brain, 0.05f);
+		DazeSeen += 0.05f;
+	}
+	TestEqual(TEXT("The daze lasted 1 s"), DazeSeen, 1.f, 0.11f);
+	TestTrue(TEXT("The tree was in Dazed throughout"), bAlwaysDazedLeaf);
+	TestFalse(TEXT("He held no token"), bEverHeld);
+	TestFalse(TEXT("And started no swing"), bEverAttacked);
+	TestTrue(TEXT("Facing her by the end (he began with his back turned)"), FacingError(Thug, Kate) <= 3.f);
+	TestTrue(TEXT("The tree has left Dazed"), LeafOf(Brain) != HawkeyeThugStates::Dazed);
+
+	// The breath: he may move and face but is granted nothing.
+	TestTrue(TEXT("Now the breath"), Thug->IsInDazeLockout());
+	TestTrue(TEXT("Sensed"), Brain->Senses(EThugSense::DazeLockout));
+	float Breath = 0.f;
+	bool bGrantedInBreath = false;
+	bool bSwungInBreath = false;
+	while (Thug->IsInDazeLockout() && Breath < 1.f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		Breath += 0.05f;
+		bGrantedInBreath |= Thug->IsInDazeLockout() && Tokens->HoldsToken(Thug);
+		bSwungInBreath |= Thug->IsInDazeLockout() && Melee->IsAttacking();
+	}
+	TestEqual(TEXT("The breath is 0.4 s"), Breath, 0.4f, 0.11f);
+	TestFalse(TEXT("No token in the breath"), bGrantedInBreath);
+	TestFalse(TEXT("No swing in the breath"), bSwungInBreath);
+
+	// After it he may be granted a token and swing.
+	bool bGranted = false;
+	bool bSwung = false;
+	for (float Elapsed = 0.f; Elapsed < 1.5f && !bSwung; Elapsed += 0.05f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		bGranted |= Tokens->HoldsToken(Thug);
+		bSwung |= Melee->IsAttacking();
+	}
+	TestTrue(TEXT("Then he is granted a token"), bGranted);
+	TestTrue(TEXT("And swings"), bSwung);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeHitDuring, "Hawkeye.Daze.AHitDuringTheDazeFlinchesAndDoesNotExtendIt",
+	HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeHitDuring::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Fists, Thug, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the thug and a player-controlled Kate."));
+		return false;
+	}
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	StepOutOfStagger(TestWorld, Brain);
+	if (!TestTrue(TEXT("Dazed"), Thug->IsDazed()))
+	{
+		return false;
+	}
+	// Count the daze from its start; 0.4 s in, she hits him again.
+	float SinceDaze = 0.f;
+	while (SinceDaze < 0.4f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		SinceDaze += 0.05f;
+	}
+	const float Left = Thug->GetDazeRemaining();
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("The second hit flinches him"), Thug->IsStaggered());
+	TestEqual(TEXT("Still dazed, with what was left"), Thug->GetDazeRemaining(), Left, 0.001f);
+	TestFalse(TEXT("No second daze waits behind it"), Thug->IsDazePending());
+	StepFight(TestWorld, Brain, 0.05f);
+	SinceDaze += 0.05f;
+	TestTrue(TEXT("He is in Stunned for the flinch"), LeafOf(Brain) == HawkeyeThugStates::Stunned);
+	bool bBackInDazed = false;
+	while (Thug->IsDazed() && SinceDaze < 3.f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+		SinceDaze += 0.05f;
+		bBackInDazed |= !Thug->IsStaggered() && Thug->IsDazed() && LeafOf(Brain) == HawkeyeThugStates::Dazed;
+	}
+	TestTrue(TEXT("Out of the flinch and still dazed, he went back to Dazed"), bBackInDazed);
+	TestEqual(TEXT("The daze ended when it would have, 1 s after it began"), SinceDaze, 1.f, 0.11f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeGuard, "Hawkeye.Daze.NotAgainForFourSeconds", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeGuard::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Fists, Thug, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the thug and a player-controlled Kate."));
+		return false;
+	}
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	StepOutOfStagger(TestWorld, Brain);
+	TestTrue(TEXT("The first hit dazes him"), Thug->IsDazed());
+	// From the start of that daze: 2 s on, another hit.
+	float SinceDaze = 0.f;
+	for (; SinceDaze < 2.f; SinceDaze += 0.05f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+	}
+	TestFalse(TEXT("The first daze is over"), Thug->IsDazed());
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("A flinch"), Thug->IsStaggered());
+	TestFalse(TEXT("But no second daze: he was dazed 2 s ago"), Thug->IsDazePending());
+	SinceDaze += StepOutOfStagger(TestWorld, Brain);
+	TestFalse(TEXT("And he is not dazed when it ends"), Thug->IsDazed());
+	// Past 4 s from the start of the first.
+	for (; SinceDaze < 4.2f; SinceDaze += 0.05f)
+	{
+		StepFight(TestWorld, Brain, 0.05f);
+	}
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("A flinch again"), Thug->IsStaggered());
+	TestTrue(TEXT("And a daze behind it: 4 s are up"), Thug->IsDazePending());
+	StepOutOfStagger(TestWorld, Brain);
+	TestTrue(TEXT("Dazed again"), Thug->IsDazed());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeHeavy, "Hawkeye.Daze.TheHeavyNeedsThreeAndDoesNotFlinch", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeHeavy::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Heavy = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Shield, Heavy, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the heavy and a player-controlled Kate."));
+		return false;
+	}
+	// BP_Thug_Heavy sets this (create_enemies.py); a C++ spawn has the class default of 1.
+	Heavy->DazeHitsNeeded = 3;
+	Heavy->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("He does not flinch"), Heavy->IsStaggered());
+	TestFalse(TEXT("One hit does not daze him"), Heavy->IsDazed());
+	StepFight(TestWorld, Brain, 0.5f);
+	Heavy->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("Two do not"), Heavy->IsDazed() || Heavy->IsStaggered());
+	StepFight(TestWorld, Brain, 0.5f);
+	Heavy->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("The third inside 4 s dazes him at once"), Heavy->IsDazed());
+	TestFalse(TEXT("With no flinch"), Heavy->IsStaggered());
+	TestEqual(TEXT("For a full second"), Heavy->GetDazeRemaining(), 1.f, 0.001f);
+	StepFight(TestWorld, Brain, 0.05f);
+	StepFight(TestWorld, Brain, 0.05f);
+	TestTrue(TEXT("The tree is in Dazed"), LeafOf(Brain) == HawkeyeThugStates::Dazed);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeHeavyWindow, "Hawkeye.Daze.TheHeavysHitsMustBeInsideTheGuardTime", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeHeavyWindow::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Heavy = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Shield, Heavy, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the heavy and a player-controlled Kate."));
+		return false;
+	}
+	Heavy->DazeHitsNeeded = 3;
+	UHealthComponent* Health = Heavy->GetHealthComponent();
+	Health->ApplyMeleeDamage(15.f, Kate, true);
+	TestWorld.AdvanceClock(2.f);
+	Health->ApplyMeleeDamage(15.f, Kate, true);
+	TestWorld.AdvanceClock(2.5f);
+	// The first is 4.5 s old: only two inside the time.
+	Health->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("Three hits spread over 4.5 s do not daze him"), Heavy->IsDazed());
+	TestWorld.AdvanceClock(0.5f);
+	Health->ApplyMeleeDamage(15.f, Kate, true);
+	TestTrue(TEXT("Three inside 4 s do"), Heavy->IsDazed());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeBossNever, "Hawkeye.Daze.AThugWhoseHitsNeverStaggerIsNeverDazed", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeBossNever::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Boss = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Bat, Boss, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the boss and a player-controlled Kate."));
+		return false;
+	}
+	// A boss's stagger threshold: a light strike (15) does not clear it.
+	Boss->GetHealthComponent()->StaggerThreshold = 40.f;
+	for (int32 Hit = 0; Hit < 5; ++Hit)
+	{
+		Boss->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+		StepFight(TestWorld, Brain, 0.5f);
+		TestFalse(TEXT("No flinch"), Boss->IsStaggered());
+		TestFalse(TEXT("No daze"), Boss->IsDazed() || Boss->IsDazePending());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeNotFor, "Hawkeye.Daze.ParriesOthersAndABlindThugDoNotDaze", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeNotFor::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Fists, Thug, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the thug and a player-controlled Kate."));
+		return false;
+	}
+	// A parry's stagger is its own: its length, no daze.
+	Thug->Parried(Kate, 1.5f);
+	TestEqual(TEXT("Staggered for the parry's 1.5 s"), Thug->GetStaggerRemaining(), 1.5f, 0.001f);
+	TestFalse(TEXT("No daze waits behind it"), Thug->IsDazePending());
+	StepOutOfStagger(TestWorld, Brain);
+	TestFalse(TEXT("And none starts"), Thug->IsDazed());
+
+	// Another pawn's blow is no daze: a thug's, and a Kate no player drives.
+	AThugCharacter* Bully = nullptr;
+	SpawnThug(TestWorld, FVector(300.f, 0.f, 0.f), EThugWeapon::Fists, Bully);
+	AHawkeyeCharacter* Stranger = SpawnSafeKate(TestWorld, FVector(150.f, 200.f, 0.f));
+	if (!TestNotNull(TEXT("A bully"), Bully) || !TestNotNull(TEXT("A second pawn"), Stranger))
+	{
+		return false;
+	}
+	TestWorld.AdvanceClock(5.f);
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Bully, true);
+	TestTrue(TEXT("He flinches from a thug's blow"), Thug->IsStaggered());
+	TestFalse(TEXT("But it is no daze"), Thug->IsDazePending());
+	StepOutOfStagger(TestWorld, Brain);
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Stranger, true);
+	TestTrue(TEXT("He flinches from a pawn no player drives"), Thug->IsStaggered());
+	TestFalse(TEXT("And that is no daze either"), Thug->IsDazePending());
+	StepOutOfStagger(TestWorld, Brain);
+	TestFalse(TEXT("Not dazed"), Thug->IsDazed());
+
+	// Thinking off: nobody is home to be dazed.
+	Brain->SetThinkingEnabled(false);
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestFalse(TEXT("A thug with thinking off is not dazed"), Thug->IsDazePending() || Thug->IsDazed());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeDazeEnds, "Hawkeye.Daze.AKnockdownOrDeathEndsIt", HawkeyeThugTreeTest::Flags)
+
+bool FHawkeyeDazeEnds::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeThugTreeTest;
+	FHawkeyeTestWorld TestWorld;
+	AThugCharacter* Thug = nullptr;
+	AThugAIController* Brain = nullptr;
+	AHawkeyeCharacter* Kate = nullptr;
+	if (!SetUpDaze(TestWorld, EThugWeapon::Fists, Thug, Brain, Kate))
+	{
+		AddError(TEXT("Could not spawn the thug and a player-controlled Kate."));
+		return false;
+	}
+	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	StepOutOfStagger(TestWorld, Brain);
+	StepFight(TestWorld, Brain, 0.05f);
+	TestTrue(TEXT("Dazed"), Thug->IsDazed());
+	Thug->Knockdown(Kate);
+	TestTrue(TEXT("Knocked down"), Thug->IsKnockedDown());
+	TestFalse(TEXT("The knockdown ends the daze"), Thug->IsDazed());
+	TestFalse(TEXT("With no breath after it"), Thug->IsInDazeLockout());
+
+	// A daze under way, and he is killed.
+	AThugCharacter* Other = nullptr;
+	AThugAIController* OtherBrain = SpawnThug(TestWorld, FVector(150.f, 400.f, 0.f), EThugWeapon::Fists, Other);
+	if (!OtherBrain)
+	{
+		AddError(TEXT("Could not spawn the second thug."));
+		return false;
+	}
+	OtherBrain->LoseTargetSeconds = 1000.f;
+	Alert(OtherBrain, Kate);
+	Other->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	StepOutOfStagger(TestWorld, OtherBrain);
+	TestTrue(TEXT("A second thug is dazed"), Other->IsDazed());
+	Other->GetHealthComponent()->ApplyDamage(1000.f, Kate);
+	TestFalse(TEXT("Killing him ends it"), Other->IsDazed());
+	TestFalse(TEXT("And nothing is pending"), Other->IsDazePending());
 	return true;
 }
 
