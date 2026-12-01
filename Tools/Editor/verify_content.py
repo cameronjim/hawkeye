@@ -751,8 +751,8 @@ def check_enemies():
     states = builder.count_thug_states(tree) if builder and tree is not None else -1
     shape = builder.describe_cover_query(query) if builder and query is not None else "missing"
     say("  ST_Thug: {0} states; EQS_CoverPoints: {1}".format(states, shape))
-    if states != 6:
-        fail("ST_Thug has {0} states under its root, expected 6".format(states))
+    if states != 7:
+        fail("ST_Thug has {0} states under its root, expected 7".format(states))
     if shape != "generator Donut (outer 800 cm), tests Trace+Distance":
         fail("EQS_CoverPoints is '{0}'".format(shape))
     thug = _default_object(AI_PATH, "BP_Thug")
