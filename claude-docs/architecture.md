@@ -179,6 +179,9 @@ Rules: `gameplay-semantics.md`, "Flashback".
   `UDebugDrawService`): `hawkeye.DebugCombat` shows what the player is doing, her last presses and why any was refused,
   her montage's windows, her target, and at level 2 every thug near her. `AHawkeyeCharacter` notes each press into an
   `FCombatInputHistory`. It reads; it changes nothing. Rules: "Combat overlay".
+- Combat tuning assets (`CombatTuning.h`, `CombatMoveSet.h`): `UCombatMoveSet` holds Kate's and Clint's melee, parry and
+  dodge numbers as a data asset that `AHawkeyeCharacter::ApplyMoveSet` copies over her properties by name at BeginPlay;
+  with no values it does nothing. `Tools/Data/Combat/tuning.json` is its exported form. Rules: "Combat tuning assets".
 - Combat readability and aim assist: `CombatReadability.h` (target marker, fight camera,
   telegraph look), `UHawkeyeAimAssist` (the bow's cone, magnetism, snap and bend). Rules:
   "Combat readability", "Bow aim assist".
@@ -293,6 +296,9 @@ Thug                    children tried in order: [condition]  -> transition
 ├─ Investigate          [Suspicious]
 └─ Patrol
 ```
+- Thug tuning: `UThugCombatProfile` (`ThugCombatProfile.h`), one data asset per kind of thug, is named in
+  `AThugCharacter::CombatProfiles` by weapon and copied over him and his controller once, at BeginPlay or possession,
+  only when it was captured from his exact class (a boss Blueprint keeps his own values). Rules: "Combat tuning assets".
 - Debugging: `hawkeye.DebugThugs 1` draws each thug's active path over his head (`Thug > Attack > Melee >
   HoldRing`); `hawkeye.DebugTokens 1` adds the token lines; `hawkeye.DebugCombat 2` lists every thug near the player
   with his path, token and wind-up (`UCombatDebugSubsystem`, "Combat overlay" in `gameplay-semantics.md`). For why a

@@ -27,6 +27,8 @@ Content/
     AI/                 BP_Thug, BP_Thug_Heavy, BP_Thug_Elf, BP_Thug_Reindeer, BP_Civilian,
                         BP_PartnerController, EQS_CoverPoints, Thug/ST_Thug, Partner/ST_Partner
     Bosses/             BP_Boss_Base, BP_Archer, BP_Trickshot, BP_ArenaController_*
+    Combat/             DA_MoveSet_Kate, DA_MoveSet_Clint (UCombatMoveSet), DA_ThugProfile_Fists, _Bat, _Gunner,
+                        _Heavy, _Archer (UThugCombatProfile); create_combat_data.py, values in Tools/Data/Combat
     World/              BP_GrappleAnchor, BP_TraversableBlock, later BP_Door_*, BP_Switch,
                         BP_Checkpoint, BP_MissionStarter, BP_Pickup_*
     UI/                 WBP_Hud, WBP_Hotbar, WBP_Inventory, WBP_Flashback, WBP_EndCard,
@@ -81,6 +83,7 @@ Content/
 | `BP_` | Blueprint class | `BP_Thug_Heavy` |
 | `WBP_` | Widget Blueprint | `WBP_Hud` |
 | `DA_` | Data asset | `DA_CH01_NightShift`, `DA_Boss_CH04_Tomas` |
+| `DA_MoveSet_` / `DA_ThugProfile_` | Combat tuning: a playable character's move set, one kind of thug's fight profile | `DA_MoveSet_Kate`, `DA_ThugProfile_Fists` |
 | `DT_` | Data table | `DT_Dialogue` |
 | `IA_` / `IMC_` | Input action / mapping context | `IA_Fire`, `IMC_Default` |
 | `ST_` | StateTree (written by a C++ builder; its tasks and conditions are C++ structs) | `ST_Thug`, `ST_Partner` |
