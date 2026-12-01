@@ -1,4 +1,4 @@
-"""Author the game's get-up, hit reaction and bow clips by script, on the driver mannequins, and export them as FBX.
+﻿"""Author the game's get-up, hit reaction and bow clips by script, on the driver mannequins, and export them as FBX.
 
     blender --background --factory-startup --python-exit-code 1 --python Tools\\Blender\\build_clips.py -- [--only a,b]
         [--no-render] [--no-export] [--assets-root DIR] [--out DIR] [--renders DIR]
@@ -1598,10 +1598,260 @@ def ledge_vault_crouch(rig):
 
 LEDGE = [ledge_hang_idle, ledge_catch, ledge_hang_drop, ledge_fall_loop, ledge_fall_brace, ledge_drop_to_hang, ledge_climb_up, ledge_vault_plant, ledge_vault_crouch]
 
+# --------------------------------------------------------------------------------------------------
+# footwork and the daze (the thugs: UE4 mannequin; written 2026-12-01, phase C6 of docs/research/PLAN_COMBAT.md)
+# --------------------------------------------------------------------------------------------------
+
+# The strafes are in-place loops matched to the back-pedal's speed (AThugAIController::BackPedalSpeed, 200 cm/s): the body
+# travels that fast and every foot on the floor slides under it at that speed (extra["treadmill"] lets the planted check see
+# the foot stay put in the world). A cycle is 0.6 s. The clip's authored speed is in clips.json and the manifest
+# (speed_cm_s); the game plays the clip at ground speed over it.
+STRAFE_SPEED = 200.0
+STRAFE_CYCLE = 0.6
+GUARD_DROP = 7.0        # cm the hips sit below the idle (the idle's knees are nearly straight)
+
+
+def _loop_track(keys, period):
+    """A smooth track that repeats: keys are (t, value) for t in [0, period); the seam has no kink."""
+    rep = []
+    for k in (-1, 0, 1):
+        rep += [(t + k * period, v) for t, v in keys]
+    track = T(rep)
+    return lambda t: track(t % period)
+
+
+def _sin(t, period, phase=0.0):
+    return math.sin(2.0 * math.pi * (t / period + phase))
+
+
+def _cos(t, period, phase=0.0):
+    return math.cos(2.0 * math.pi * (t / period + phase))
+
+
+def _foot_z(rig, pitch, lift=0.0):
+    """The ankle's height that keeps the ball on the floor with the foot pitched (toes down is positive)."""
+    off = ck.euler(pitch, 0, 0) @ rig.ball_offset("l")
+    return max(rig.ankle_height(), -off.z + 0.3) + lift
+
+
+def _guard_pose(rig, pel_delta):
+    """Hands up: the lead fist at the cheek, the rear fist at the chin, elbows in; both ride the hips' own motion."""
+    hl = (15.0, -22.0, 146.0)
+    hr = (-11.0, -12.0, 143.0)
+    return {
+        "hand_l": lambda t: add(hl, pel_delta(t)), "hand_r": lambda t: add(hr, pel_delta(t)),
+        "hand_l_space": "follow", "hand_r_space": "follow",
+        "hand_l_rot": V(0, 0, 0), "hand_r_rot": V(0, 0, 0),
+        "pole_hand_l": V(0.05, 0.3, -1.0), "pole_hand_r": V(-0.05, 0.3, -1.0),
+        "fingers_l": 2.0, "fingers_r": 2.0,
+    }
+
+
+def _hip_track(rig, fn):
+    """fn(t) -> (dx, dy, dz) from the guard hips; the pelvis track and the delta the hands ride."""
+    P = rig.idle_pelvis
+    base = (0.0, P[1] + 3.0, P[2] - GUARD_DROP)
+
+    def pos(t):
+        d = fn(t)
+        return (base[0] + d[0], base[1] + d[1], base[2] + d[2])
+
+    return pos, (lambda t: tuple(fn(t)))
+
+
+def strafe_back(rig):
+    """A guarded back-pedal, two steps a cycle (0.6 s) at 200 cm/s: the body goes back 60 cm a step and each planted foot
+    slides forward under it at that speed. Knees soft, hips low and a little back, hands up, the chest square to the front.
+    Toes touch first as a foot comes down behind him."""
+    T_, v, S = STRAFE_CYCLE, STRAFE_SPEED, 0.55
+    P = rig.idle_pelvis
+    hip_y = P[1] + 3.0 - 4.1
+    span = v * T_ * S
+
+    def foot(side):
+        off = 0.0 if side == "l" else 0.5
+        centre = hip_y + (-6.0 if side == "l" else 6.0)
+        x = 14.0 if side == "l" else -14.0
+
+        def phase_pose(t):
+            ph = (t / T_ + off) % 1.0
+            if ph < S:
+                rel = span / 2 - v * ph * T_
+                lift = 0.0
+                if ph < 0.12:
+                    pitch = 14.0 * (1.0 - ck.smoothstep(ph / 0.12))
+                elif ph > 0.5:
+                    pitch = -4.0 * ck.smoothstep((ph - 0.5) / 0.05)
+                else:
+                    pitch = 0.0
+            else:
+                s = (ph - S) / (1.0 - S)
+                rel = span / 2 + v * T_ * ck.smoothstep(s) - v * ph * T_
+                lift = 6.5 * math.sin(math.pi * s)
+                pitch = -4.0 + 18.0 * ck.smoothstep(s)
+            return rel, lift, pitch
+
+        def place(t):
+            rel, lift, pitch = phase_pose(t)
+            return (x, centre + rel, _foot_z(rig, pitch, lift))
+
+        return place, (lambda t: (phase_pose(t)[2], 0.0, 0.0))
+
+    # Lowest as each foot comes down (t = 0 and 0.3 s), a sway over the planted foot.
+    pel, delta = _hip_track(rig, lambda t: (1.6 * _sin(t, T_), 0.0, -1.0 * _cos(t, 0.5 * T_)))
+    fl, fl_rot = foot("l")
+    fr, fr_rot = foot("r")
+    tracks = {
+        "pelvis_pos": pel,
+        "pelvis_rot": lambda t: (-2.0, 4.0 * _sin(t, T_), 1.2 * _sin(t, T_)),
+        "chest": lambda t: (8.0, -3.0 * _sin(t, T_), -1.0 * _sin(t, T_)),
+        "neck": lambda t: (-8.0, 1.5 * _sin(t, T_), 0.0),
+        "foot_l": fl, "foot_l_rot": fl_rot, "foot_r": fr, "foot_r_rot": fr_rot,
+        "pole_foot_l": V(0.1, -1.0, 0.0), "pole_foot_r": V(-0.1, -1.0, 0.0),
+    }
+    tracks.update(_guard_pose(rig, delta))
+    return ck.Clip("Strafe_Back", T_, tracks,
+                   planted=[("l", 0.072, 0.30, "flat"), ("r", 0.372, 0.60, "flat")],
+                   strip_times=[0.0, 0.075, 0.15, 0.225, 0.3, 0.375, 0.45, 0.525], torso_clear=True,
+                   extra={"loop": True, "seam_check": True, "treadmill": (0.0, v, 0.0), "speed_cm_s": v,
+                          "views": ["side", "front"], "span": (-110.0, 110.0)})
+
+
+def _strafe(rig, name, d):
+    """A boxer's side shuffle at 200 cm/s, d = +1 to his left, -1 to his right. Three step-closes a cycle (0.6 s, 40 cm
+    each): the lead foot steps out, the trail foot closes to a shoulder's width, never crossing; hips level, a little
+    bounce, the chest square to the front, hands up. (Two longer step-closes would put his feet 90 cm apart.)"""
+    T_, v = STRAFE_CYCLE, STRAFE_SPEED
+    P = rig.idle_pelvis
+    sub = T_ / 3.0
+    D = v * sub
+    hip_y = P[1] + 3.0 - 4.1
+    swing = 0.45
+    lead_c, trail_c = 13.0, -35.0
+
+    def rel_of(t, offset, c):
+        ph = ((t / sub) - offset) % 1.0
+        if ph < swing:
+            s = ph / swing
+            return c + D * ck.smoothstep(s) - v * ph * sub, 4.5 * math.sin(math.pi * s), s
+        return c + D - v * swing * sub - v * (ph - swing) * sub, 0.0, None
+
+    def foot(side):
+        lead = (side == "l") == (d > 0)
+        offset, c = (0.0, lead_c) if lead else (0.5, trail_c)
+        y = hip_y + (-8.0 if side == "l" else 8.0)
+
+        def pose(t):
+            rel, lift, s = rel_of(t, offset, c)
+            pitch = -6.0 * math.sin(math.pi * s) if s is not None else 0.0
+            return (d * rel, y, _foot_z(rig, pitch, lift)), (pitch, 0.0, 0.0)
+
+        return (lambda t: pose(t)[0]), (lambda t: pose(t)[1])
+
+    # Lowest as each foot comes down (0.45 and 0.95 of a step-close).
+    pel, delta = _hip_track(rig, lambda t: (0.0, 0.0, -0.9 * _cos(t / sub - 0.45, 0.5)))
+    fl, fl_rot = foot("l")
+    fr, fr_rot = foot("r")
+    tracks = {
+        "pelvis_pos": pel,
+        "pelvis_rot": lambda t: (-1.0, 2.0 * d * _sin(t, sub), 1.0 * _sin(t, sub)),
+        "chest": lambda t: (6.0, -1.5 * d * _sin(t, sub), -0.8 * _sin(t, sub)),
+        "neck": lambda t: (-6.0, 0.0, 0.0),
+        "foot_l": fl, "foot_l_rot": fl_rot, "foot_r": fr, "foot_r_rot": fr_rot,
+        "pole_foot_l": V(0.3, -1.0, 0.0), "pole_foot_r": V(-0.3, -1.0, 0.0),
+    }
+    tracks.update(_guard_pose(rig, delta))
+    # Flat windows: each foot's stance, less its first and last frame (the treadmill math is exact there).
+    planted = []
+    for side in ("l", "r"):
+        lead = (side == "l") == (d > 0)
+        offset = 0.0 if lead else 0.5
+        for k in range(-1, 4):
+            t0 = (k + offset + swing) * sub + 0.01
+            t1 = (k + offset + 1.0) * sub - 0.01
+            if t0 >= 0.0 and t1 <= T_ + 1e-6:
+                planted.append((side, t0, t1, "flat"))
+    return ck.Clip(name, T_, tracks, planted=planted,
+                   strip_times=[0.0, 0.075, 0.15, 0.225, 0.3, 0.375, 0.45, 0.525], torso_clear=True,
+                   extra={"loop": True, "seam_check": True, "treadmill": (d * v, 0.0, 0.0), "speed_cm_s": v,
+                          "views": ["side", "front"], "span": (-110.0, 110.0), "pop_degrees": 40.0})
+
+
+def strafe_left(rig):
+    return _strafe(rig, "Strafe_Left", 1)
+
+
+def strafe_right(rig):
+    return _strafe(rig, "Strafe_Right", -1)
+
+
+def dazed(rig):
+    """He has just been hit and is not going to attack: a 2.0 s loop. The guard is down and loose at the chest, the head
+    hangs and rolls slowly up and over, the shoulders slump and he sways over his feet; mid-loop he lurches and the right foot
+    takes one small unsteady step to catch him, and shuffles back before the loop ends. The first and last pose are the same."""
+    T_ = 2.0
+    P = rig.idle_pelvis
+    hip_y = P[1] - 4.1 + 1.0
+    base = (0.0, P[1] + 1.0, P[2] - 6.5)
+    fl0 = (15.0, hip_y - 4.0)
+    fr0 = (-15.0, hip_y + 6.0)
+    fr1 = (-23.0, hip_y + 13.0)
+
+    sway_x = _loop_track([(0.0, 0.0), (0.45, 3.6), (0.8, 1.4), (1.0, -5.5), (1.2, -5.0), (1.45, -2.2), (1.75, 0.6)], T_)
+    sway_y = _loop_track([(0.0, 0.0), (0.5, -1.0), (1.0, 3.0), (1.4, 0.5), (1.8, 1.0)], T_)
+    sway_z = _loop_track([(0.0, 0.0), (0.5, 0.4), (1.0, -2.4), (1.2, -1.0), (1.6, 0.0)], T_)
+
+    def pelvis(t):
+        return (base[0] + sway_x(t), base[1] + sway_y(t), base[2] + sway_z(t))
+
+    def delta(t):
+        return (sway_x(t), sway_y(t), sway_z(t))
+
+    # The right foot: down at its place, up and out to catch him (0.88 to 1.15 s), a slow shuffle back (1.5 to 1.88 s).
+    def foot_r(t):
+        a, b = 0.88, 1.15
+        c, e = 1.5, 1.88
+        if t < a or t > e:
+            k, lift = 0.0, 0.0
+        elif t < b:
+            s = (t - a) / (b - a)
+            k, lift = ck.smoothstep(s), 6.0 * math.sin(math.pi * s)
+        elif t < c:
+            k, lift = 1.0, 0.0
+        else:
+            s = (t - c) / (e - c)
+            k, lift = 1.0 - ck.smoothstep(s), 2.5 * math.sin(math.pi * s)
+        return (fr0[0] + (fr1[0] - fr0[0]) * k, fr0[1] + (fr1[1] - fr0[1]) * k, rig.ankle_height() + lift)
+
+    tracks = {
+        "pelvis_pos": pelvis,
+        "pelvis_rot": lambda t: (3.0, 2.0 * _sin(t, T_, 0.1), 3.0 * _sin(t, T_)),
+        "chest": lambda t: (15.0 + 3.0 * _cos(t, T_, 0.1), -3.0 * _sin(t, T_, 0.1), -4.0 * _sin(t, T_)),
+        "neck": lambda t: (22.0 + 6.0 * _cos(t, T_, 0.05), 8.0 * _sin(t, T_, 0.3), 24.0 * _sin(t, T_, -0.2)),
+        "clav_l": lambda t: (0.0, 0.0, 10.0 + 1.5 * _sin(t, T_)), "clav_r": lambda t: (0.0, 0.0, -10.0 - 1.5 * _sin(t, T_)),
+        "foot_l": V(fl0[0], fl0[1], rig.ankle_height()), "foot_r": foot_r,
+        "pole_foot_l": V(0.2, -1.0, 0.0), "pole_foot_r": V(-0.3, -1.0, 0.0),
+        # Hands loose at the chest: low, hanging in front of the belt, swinging a little behind the body.
+        "hand_l": lambda t: add(V(13.0, -20.0, 112.0), add(delta(t), V(1.5 * _sin(t, T_, -0.15), 1.0 * _cos(t, T_), 1.2 * _sin(t, T_, 0.2)))),
+        "hand_r": lambda t: add(V(-13.0, -17.0, 108.0), add(delta(t), V(1.5 * _sin(t, T_, -0.2), 1.2 * _cos(t, T_, 0.1), 1.0 * _sin(t, T_, -0.1)))),
+        "hand_l_space": "follow", "hand_r_space": "follow",
+        "hand_l_rot": V(-20, 0, 0), "hand_r_rot": V(-20, 0, 0),
+        "pole_hand_l": V(0.3, 0.7, -1.0), "pole_hand_r": V(-0.3, 0.7, -1.0),
+        "fingers_l": 0.8, "fingers_r": 0.8,
+    }
+    return ck.Clip("Dazed", T_, tracks,
+                   planted=[("l", 0.0, T_, "flat"), ("r", 0.0, 0.86, "flat"), ("r", 1.17, 1.48, "flat"), ("r", 1.9, T_, "flat")],
+                   strip_times=[0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75], torso_clear=False,
+                   extra={"loop": True, "seam_check": True, "views": ["side", "front"], "span": (-110.0, 110.0)})
+
+
+FOOTWORK = [strafe_back, strafe_left, strafe_right, dazed]
+
+
 TAKEDOWN_BONES = ("clavicle_l", "clavicle_r", "neck_01", "spine_02", "spine_03", "pelvis", "head")
 
 CLIPS = {
-    "ue4": [getup_back, getup_front] + HITS + ZONE_HITS + [takedown_victim],
+    "ue4": [getup_back, getup_front] + HITS + ZONE_HITS + [takedown_victim] + FOOTWORK,
     "uefn": list(HITS) + ZONE_HITS + STRIKES + BOW + [takedown_attacker] + LEDGE,
 }
 
@@ -1657,9 +1907,10 @@ def main():
             if problems:
                 failures.append(clip.name)
             if not args.no_render:
-                png = os.path.join(args.renders, "{0}_{1}.png".format(kind, clip.name))
-                ck.render_strip(rig, clip, frames, png, span=clip.extra.get("span", (-150.0, 150.0)))
-                print("[clips] rendered " + png)
+                for view in clip.extra.get("views", ["side"]):
+                    png = os.path.join(args.renders, "{0}_{1}{2}.png".format(kind, clip.name, "" if view == "side" else "_" + view))
+                    ck.render_strip(rig, clip, frames, png, span=clip.extra.get("span", (-150.0, 150.0)), view=view)
+                    print("[clips] rendered " + png)
             if not args.no_export and not problems:
                 path = os.path.join(out_dir, clip.name + ".fbx")
                 ck.export_fbx(rig, body, path)

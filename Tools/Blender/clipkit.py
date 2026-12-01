@@ -496,6 +496,11 @@ def solve_clip(rig, clip):
     solved relative to the root, which clip.roots keeps per frame."""
     frames = []
     clip.roots = []
+    # An in-place loop that stands for travel (a strafe, a back-pedal): extra["treadmill"] is the body's world velocity in cm/s
+    # (armature axes). Nothing is keyed from it; the planted-foot check adds the body's travel back so a foot that stays put in
+    # the world is "planted" even though it slides under the pelvis in the clip.
+    treadmill = clip.extra.get("treadmill")
+    clip.travel = [Vector(treadmill) * (f / FPS) for f in range(clip.frames())] if treadmill else None
     n = clip.frames()
     for f in range(n):
         t = f / FPS
@@ -581,6 +586,9 @@ def check_clip(rig, clip, frames):
         f0, f1 = int(round(t0 * FPS)), int(round(t1 * FPS))
         bone = "foot_" + side if mode == "flat" else "ball_" + side
         roots = getattr(clip, "roots", None) or [Vector((0.0, 0.0, 0.0))] * len(frames)
+        travel = getattr(clip, "travel", None)
+        if travel:
+            roots = [r + t for r, t in zip(roots, travel)]
         ref = frames[f0][bone].translation + roots[f0]
         span = range(f0, min(f1, len(frames) - 1) + 1)
         drift = [((frames[f][bone].translation + roots[f] - ref).length, f) for f in span]
@@ -627,6 +635,19 @@ def check_clip(rig, clip, frames):
         if closest[0] < TORSO_RADIUS:
             problems.append("hand_{0} {1:.0f} cm off the spine at frame {2}: inside the body".format(
                 closest[1], closest[0], closest[2]))
+    # A loop's last frame is its first (the sequence loops by time, so the seam must not jump).
+    if clip.extra.get("seam_check"):
+        seam = (0.0, "", 0.0)
+        for n in watch:
+            a, b = frames[0][n], frames[-1][n]
+            move = (a.translation - b.translation).length
+            turn = math.degrees(a.to_quaternion().rotation_difference(b.to_quaternion()).angle)
+            turn = min(turn, 360 - turn)
+            if move + turn * 0.2 > seam[2]:
+                seam = (turn, n, move + turn * 0.2)
+        notes.append("loop seam: {0:.2f} deg, worst {1}".format(seam[0], seam[1]))
+        if seam[2] > 0.3:
+            problems.append("the loop does not close: {0} differs by {1:.2f} between its first and last frame".format(seam[1], seam[2]))
     # Floor.
     low = (1e9, "", 0)
     for f, pose in enumerate(frames):
@@ -724,8 +745,9 @@ def build_body(rig, name="Body"):
 # --------------------------------------------------------------------------------------------------
 
 
-def render_strip(rig, clip, frames, out_png, times=None, width=300, height=420, span=(-150.0, 150.0)):
-    """Side-on frames at fixed times, stitched left to right into one PNG (orthographic, from his left)."""
+def render_strip(rig, clip, frames, out_png, times=None, width=300, height=420, span=(-150.0, 150.0), view="side"):
+    """Side-on frames at fixed times, stitched left to right into one PNG (orthographic, from his left; view="front":
+    from where he faces, his left on the image's right)."""
     import numpy as np
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -747,8 +769,13 @@ def render_strip(rig, clip, frames, out_png, times=None, width=300, height=420, 
     cam = bpy.data.objects.new("Cam", cam_data)
     scene.collection.objects.link(cam)
     centre_y = (span[0] + span[1]) * 0.5
-    cam.location = mw @ Vector((400.0, centre_y, 95.0))
-    cam.rotation_euler = (math.radians(90), 0.0, math.radians(90))
+    if view == "front":
+        cam.location = mw @ Vector((0.0, -400.0, 95.0))
+        cam.rotation_euler = (math.radians(90), 0.0, 0.0)
+        centre_y = 0.0
+    else:
+        cam.location = mw @ Vector((400.0, centre_y, 95.0))
+        cam.rotation_euler = (math.radians(90), 0.0, math.radians(90))
     scene.camera = cam
     # A floor line.
     bpy.ops.mesh.primitive_plane_add(size=1.0)
