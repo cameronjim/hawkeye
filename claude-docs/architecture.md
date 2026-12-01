@@ -250,7 +250,8 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
 - `AThugCharacter`: the body (a crew's look: the tracksuit's colours by material, and `Headwear`, a static mesh on the
   head bone fitted upright in his own frame: chapter 2's antlers). `EThugWeapon` (Fists, Bat, Shield, Pistol, Bow), `EThugAlertState` with
   `OnAlertStateChanged`, health, stagger and knockdown, the telegraph glint, `ITakedownable`,
-  `bRefusesTakedown` (a chase's thief before the corner).
+  `bRefusesTakedown` (a chase's thief before the corner). The daze clock (a flinch, then `DazeSeconds` dazed, then
+  `PostDazeLockoutSeconds`) is his: it counts down with the stagger (`UpdateStagger`). Rules: "The daze".
 - `AThugAIController`, the senses: perception (sight 1500 / lose 1800 / half angle 35, hearing 1200 through
   `HawkeyeThugHearing`, so walls and closed doors stop it), the archer's own sight, smoke, being aimed at, the
   the squad shout (`UHawkeyeShoutSubsystem` owns a pending shout, so it outlives the shouter; the listeners are told through
@@ -258,8 +259,8 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
   0.25 s think (`Think`; tests call it).
   `ReportStimulus` is the one entry point for perception and tests. `Senses(EThugSense)` answers the tree's
   questions, read when asked so a transition sees what a task did earlier in the same tick. Being hit is a sense too:
-  `NotifyDamaged` records when his target last hit him (`Pressed`), `NotifyStaggered` drops the swing count and starts
-  the cooldown of a swing it cancelled, and `Think` keeps when she came inside his crowd distance (`HadHisSay`).
+  `NotifyDamaged` records when his target last hit him (`Pressed`), `NotifyStaggered` drops the swing count (a cancelled swing sets no cooldown), the `Dazed` and `DazeLockout`
+  senses read the thug's daze clock, and `RequestAttackToken` asks as not ready in the lockout, and `Think` keeps when she came inside his crowd distance (`HadHisSay`).
   Rules: "Staying in the fight".
 - `AThugAIController`, the hands: public actuators the tasks call (`RequestMoveToActor`, `StartBurst`,
   `AdvanceBurst`, `StartSwing`, `StartPistolWhip`, `HoldGroundFacingTarget`, `TurnTowardTarget` (at
@@ -278,6 +279,7 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
 ```
 Thug                    children tried in order: [condition]  -> transition
 ├─ Stunned              [Stunned]
+├─ Dazed                [Dazed]       stands down, turns to her; leaves for Thug on Stunned or not Dazed
 ├─ Reposition           [Engaged]
 │  ├─ BackAway          [Gunner, Crowded, HadHisSay]  facing her; done -> Thug
 │  └─ ArcherZip         [RoofWanted]                  done -> Thug
@@ -289,7 +291,7 @@ Thug                    children tried in order: [condition]  -> transition
 │     ├─ StepOut                                      -> PeekBurst
 │     └─ PeekBurst                                    -> Hide if CoverOwed, else again
 ├─ Attack               [Alerted]   aims, rush speed; leaving gives the token back
-│  │                    leaves for Thug on Stunned or not Alerted; on Gunner, Crowded and HadHisSay; on RoofWanted
+│  │                    leaves for Thug on Stunned, Dazed or not Alerted; on Gunner, Crowded and HadHisSay; on RoofWanted
 │  ├─ HoldFire          [not Engaged]
 │  ├─ StandOff          [TargetDown]
 │  ├─ Gunner            [Gunner]

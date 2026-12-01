@@ -1518,7 +1518,8 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   count toward the back-off to 0. He still gives his token back when staggered, but a swing the stagger cancels sets no
   cooldown (nor does a parried one): he may ask for his turn as soon as the stagger ends, so a thug she is hitting can
   answer. (The first build put the cooldown on a cancelled swing; with a 0.5 s stagger and a 1.2 s cooldown a thug being
-  hit never answered, and the CrimeAmbush lap's pressure fell to 0 hits. Holding him off for a moment is C7's daze.)
+  hit never answered, and the CrimeAmbush lap's pressure fell to 0 hits. Holding him off for a moment is the daze, below:
+  since 2026-12-01 a thug her punch staggers may ask for his turn only once the flinch, the daze and the breath are over.)
 - **A pressed gunner fights back at close range.** A gunner is not `Crowded` while he is pressed. `Attack > Gunner >
   CloseQuarters`, tried first under `Gunner`, is entered when he is pressed or she is inside `CloseQuartersRange`
   (180 cm): he holds his ground facing her (stepping in when she is pressed on him from beyond the range) and strikes
@@ -1552,10 +1553,52 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   `Hawkeye.Thug.RingAndBackOff`, `Hawkeye.Gunner.CloseQuarters*`, `Hawkeye.Gunner.RetreatRule`,
   `Hawkeye.Tokens.TwoMeleeOnNormal`.
 
+### The daze (built 2026-12-01, phase C7 of docs/research/PLAN_COMBAT.md)
+The owner's wish: "When opponent hit once, they are almost stunned for a sec and cannot hit back right away, kind of dazed and
+it shows with animations." Before it, a punch staggered a thug for 0.5 s and he could start a new wind-up the moment it
+ended. Every number is a property of `AThugCharacter` and a field of `FThugCombatTuning` ("Combat tuning assets"), an
+estimate for the owner to set in `DA_ThugProfile_*`.
+- **A flinch, then a daze.** A stagger the player causes (a strike or an arrow: a pawn under a player controller, or a
+  projectile that pawn instigated) is a short flinch, `StaggerSeconds` 0.35 (it was 0.5). When it ends he is dazed for
+  `DazeSeconds` (1.0), unless he was dazed within the last `DazeGuardSeconds` (4.0, measured from the start of his last
+  daze), when he is not dazed again and carries on as before. So a string of punches flinches him every time and dazes him
+  once.
+- **Hits needed.** `DazeHitsNeeded` (1) staggers from the player inside `DazeGuardSeconds` daze him. The heavy, who shrugs
+  off a light stagger, has 3 (a class default of `BP_Thug_Heavy`, set in `Tools/Editor/create_enemies.py`): the third inside
+  that time starts his daze at once, with no flinch, since he does not flinch. A thug whose hits never stagger him and who is
+  not a heavy (a boss, by his `StaggerThreshold`) is never dazed. The count is of staggers (the damage path's
+  `OnStaggered`), so a heavy strike's knockdown, a bullet and a blocked blow are no part of it.
+- **Who is not dazed.** A parry's stagger keeps its own rule and length and starts no daze. Damage from anyone but the
+  player (another thug, Clint) never dazes and is not counted. A thug with thinking off, no controller, or getting up from
+  the floor (a blow then does not stagger him) is not dazed.
+- **Dazed means he cannot attack, and looks it.** While dazed (`IsDazed`, `EThugSense::Dazed`) he holds his ground turned toward
+  the one who hit him at `CombatTurnRateDegreesPerSecond`, asks for no attack token, starts no swing, whip, burst or draw, and
+  does not walk to the ring, back off or take cover. A swing, burst or draw under way when the daze starts is broken and his
+  token is given back. He is not incapacitated: he can be hit and flinches when hit, a flinch during the daze takes him
+  through `Stunned` and back, and a hit neither restarts nor extends the daze (it ends when it would have). A knockdown, a
+  takedown, a finisher, a bola, putty or death work on him as on any standing thug; a knockdown or death ends the daze with no
+  lockout, and the guard is kept.
+- **After the daze, a breath.** For `PostDazeLockoutSeconds` (0.4) after it ends (`EThugSense::DazeLockout`) he may move and
+  face but is granted no token and starts no attack: `AThugAIController::RequestAttackToken` asks as not ready, which every
+  token-asking task goes through. Then he may ask and swing as before; from the player's hit that is 0.35 + 1.0 + 0.4 s
+  before a token can be granted, and his wind-up after it.
+- **In the tree.** `Dazed` is a top-level state of `ST_Thug`, entered on `EThugSense::Dazed`, tried after `Stunned` and
+  before `Reposition`; its task stands him down and turns him; every top-level state leaves for the root on Dazed as it does
+  on Stunned, and Dazed leaves for the root when it is over or he is Stunned. The controller gains the two senses and no
+  decision.
+- **How it looks.** The role `ECombatAnimRole::Dazed` (a loop, in place, full body: `DefaultSlot`) plays for the length of the
+  daze through `HawkeyeCombatAnim::Play`, as the knockdown clip does, and is played again when a flinch cut it and the daze
+  is not over. No clip is authored yet; with none in the set nothing plays and he stands facing his attacker, which is the
+  fallback ("The fallback rule", animation.md). The role is listed in `ROLES` and `ROLE_DEFAULTS` so a clip named for it is
+  picked up.
+- **The overlay.** `BuildThugLines` says `DAZED 0.62s` for a dazed thug and `daze lockout 0.21s` in the breath.
+- Tests: `Hawkeye.Daze.*` (`ThugTreeTest.cpp`), `Hawkeye.CombatDebug.DazedThug`. Changed on purpose: see the commit that
+  added them (the stagger's length is the one existing number that moved).
+
 ## Thug variety and squad alert (built 2026-09-26)
-- Thugs run `ST_Thug`, a headless-built StateTree with states Stunned, Reposition, Cover,
+- Thugs run `ST_Thug`, a headless-built StateTree with states Stunned, (Dazed, 2026-12-01) Reposition, Cover,
   Attack, Investigate, Patrol in priority order; every thug runs it, tests and C++ spawns
-  included (architecture.md, "Thugs"). Cover points come from `EQS_CoverPoints`, an EnvQuery authored in C++ (never
+  included (architecture.md, "Thugs"). Since 2026-12-01 the list is Stunned, Dazed, Reposition, Cover, Attack, Investigate, Patrol ("The daze"). Cover points come from `EQS_CoverPoints`, an EnvQuery authored in C++ (never
   save it from the editor), with the C++ candidate ring as fallback.
 - Gunner: 0.8 s telegraph (pistol raised, glint, log line), then a burst of 3 shots of 12
   damage 0.25 s apart, scattered in a 6 degree base cone ("Ranged thug accuracy"). Takes cover after a burst or when aimed at
@@ -1574,7 +1617,7 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   draw briefly after losing sight.
 - Squad alert: the shout ("The squad alert is a shout", below). Until 2026-12-01 it was seen, not heard: 1.5 s after a thug went
   Alerted, crewmates within 1500 cm with a line to him turned Suspicious.
-- Heavy (built 2026-09-27): `BP_Thug_Heavy`, 200 HP, a 60 x 110 cm riot shield on the left forearm blocking arrows and light strikes in the front 120 degrees (arrows stick in it); staggered only by a heavy strike, bola, or explosive; putty holds him; shield bash with a 0.8 s telegraph, 30 damage, 250 cm knockback, plus a slow bat swing; walks at 300. One on his own 20 m patrol by the park corner, tagged StreetGroup. For the music he is a Fight, not a Duel, unless two or more others are alerted with him (see "Audio").
+- Heavy (built 2026-09-27): `BP_Thug_Heavy`, 200 HP, a 60 x 110 cm riot shield on the left forearm blocking arrows and light strikes in the front 120 degrees (arrows stick in it); staggered only by a heavy strike, bola, or explosive (and dazed, with no flinch, by his third player hit inside 4 s: "The daze"); putty holds him; shield bash with a 0.8 s telegraph, 30 damage, 250 cm knockback, plus a slow bat swing; walks at 300. One on his own 20 m patrol by the park corner, tagged StreetGroup. For the music he is a Fight, not a Duel, unless two or more others are alerted with him (see "Audio").
 - Archer holds (built 2026-09-27): on losing line of sight mid-draw he holds up to 2.5 s and fires within 0.2 s of the player reappearing in his cone; a 0.6 s loose window after a shot leaves him open. Scripted duel: won with 1 hit taken.
 - Readability: a cream "!" for 0.6 s over a thug going Alerted, "?" for Suspicious; a thin health bar over damaged thugs within 1500 cm, fading after 3 s (2026-09-29: a larger red-orange "!" while he winds up a strike, see "Combat readability"). Scripted street fight against bat, gunner, heavy: won, 0 hits, 0 untelegraphed hits, fairness metric 0% staggered time.
 
@@ -1915,7 +1958,7 @@ format is in `claude-docs/asset-conventions.md`, "Interior layouts".
   tried first). 1.2 s: lunge, camera 40 cm in, time 0.5 for 0.4 s, lethal at 0.35 s,
   thrown ragdoll; input locked, invulnerable. With the bow up it's a sweep. Gate (2026-09-27):
   only a knocked-down thug, a parry-staggered thug, or one hit by a combo ender within
-  the last 1.0 s qualifies; ordinary 0.5 s hit staggers do not. Fight times barely changed.
+  the last 1.0 s qualifies; ordinary hit staggers (0.35 s since 2026-12-01, 0.5 s before) do not. Fight times barely changed.
 - Hit lean: 5 degrees for 0.2 s away from the hit direction, on thugs and Kate, through
   the IK post-process graph. Strike poses: light punches the right hand out over 0.1 s
   and back over 0.2 s; heavy both hands over 0.25 s; bow finisher sweeps the bow hand.
@@ -2257,7 +2300,7 @@ A read-only view of a fight, so a bad exchange can explain itself. It changes no
 - `hawkeye.DebugCombat 2` adds the thugs: the token budgets on her (out of the group budget, waiting, cooling), then
   each living thug within 15 m, nearest first: name, weapon, distance, health, alert state, his active ST_Thug path,
   his token ("TOKEN", "waits #n", "cooling n s", "no ask"), his target when it is not her, his wind-up as a percentage
-  with the seconds to the hit, and DOWN, getting up or STAGGERED.
+  with the seconds to the hit, and DOWN, getting up, STAGGERED, `DAZED 0.62s` or `daze lockout 0.21s`.
 - `hawkeye.SpawnDuel [fists|bat|pistol|heavy] [count]` stands that many thugs (1 to 8, default one with fists) in a
   row 4 m in front of the player, facing and alerted to her, not saved. The classes are the cvars
   `hawkeye.DuelThugClass` and `hawkeye.DuelHeavyClass`.
@@ -2365,7 +2408,7 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
 - Ranged pressure is what was there: a gunner's raised pistol (and the glyph inside 600 cm) or an archer's glint
   says a shot is coming, a standing Kate is hit, a dodge or a turn makes it miss ("Ranged thug accuracy"), and the
   impact booking keeps its first shot clear of any swing.
-- Tokens never leak: one is given back when the attack ends or is broken, and taken away on a stagger,
+- Tokens never leak: one is given back when the attack ends or is broken, and taken away on a stagger, a daze,
   a knockdown, putty or a bola, death, losing the target, leaving the attack, her going down, a
   challenge's calm, thinking off, or a new target. The budget holds attackers by weak reference, so a
   destroyed one simply goes; a holder who stops asking for 0.75 s, or has held one for 6 s, loses it.
@@ -2865,6 +2908,6 @@ Rules in `UHawkeyeHitContactRules` (`IsLyingOnBack`, `ComputeGetUpAlignment`, `R
 - Heavy blows: a blow of impact weight `HeavyReactionWeight` (0.6) or more (a bat 0.65, the heavy's bash 0.8, his slow
   swing 0.75, a guard break 1) plays `HitHeavy` from any side when the set has one, with the shove at
   `HeavyHitShoveSpeed` (thugs) or `PlayerHeavyStaggerShove` (Kate), 500 cm/s instead of 250 (about 28 cm, the clip's two
-  steps). Lighter blows play the side's clip as before. Stagger lengths are unchanged (Kate 0.35 s, a thug 0.5 s).
+  steps). Lighter blows play the side's clip as before. Stagger lengths are unchanged (Kate 0.35 s, a thug 0.5 s; a thug's hit stagger is 0.35 s since 2026-12-01, "The daze").
 - Kate has no knockdown (a stagger, or down for a revive), so no get-up of hers; her and Clint's physical flinch stays off.
 - The bow's clips, timings and rules are unchanged (the authored bow set is imported but out of the set).
