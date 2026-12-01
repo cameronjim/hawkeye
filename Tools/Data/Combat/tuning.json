@@ -267,6 +267,7 @@
   },
   "DA_ThugProfile_Archer": {
     "_thug_class": "/Game/Blueprints/Bosses/BP_Archer.BP_Archer_C",
+    "backPedalSpeed": 200,
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
@@ -434,6 +435,7 @@
   },
   "DA_ThugProfile_Bat": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
+    "backPedalSpeed": 200,
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
@@ -601,6 +603,7 @@
   },
   "DA_ThugProfile_Fists": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
+    "backPedalSpeed": 200,
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
@@ -768,6 +771,7 @@
   },
   "DA_ThugProfile_Gunner": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug.BP_Thug_C",
+    "backPedalSpeed": 200,
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
@@ -935,6 +939,7 @@
   },
   "DA_ThugProfile_Heavy": {
     "_thug_class": "/Game/Blueprints/AI/BP_Thug_Heavy.BP_Thug_Heavy_C",
+    "backPedalSpeed": 200,
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
