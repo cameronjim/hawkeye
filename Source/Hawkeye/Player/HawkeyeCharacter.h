@@ -766,10 +766,11 @@ public:
 
 	/**
 	 * The melee assist's pick for a strike now (gameplay-semantics.md, "Melee assist"): the best living,
-	 * standing thug within MeleeAssistRange and MeleeAssistAngleDegrees of GetMeleeAssistDirection. Null if none.
+	 * standing thug within MeleeAssistRange and MeleeAssistAngleDegrees of GetMeleeAssistDirection. Null if none. A thug on
+	 * the floor or getting up is never picked unless the strike may hit one (FHawkeyeMeleeAttack::bMayStrikeDowned).
 	 */
 	UFUNCTION(BlueprintPure, Category = "Hawkeye|Melee")
-	AActor* FindMeleeAssistTarget() const;
+	AActor* FindMeleeAssistTarget(bool bMayStrikeDowned = false) const;
 
 	/** Where a strike now is meant: the move stick if it was pushed within MeleeAssistInputSeconds, else the camera's forward. */
 	UFUNCTION(BlueprintPure, Category = "Hawkeye|Melee")
@@ -1172,6 +1173,13 @@ protected:
 
 	/** The next light of the chain, with the counter's bonus. */
 	bool StartComboLight();
+
+	/**
+	 * A light or heavy with no standing thug to pick and a thug the finisher is open on in its reach starts the finisher
+	 * instead of a strike at the air (gameplay-semantics.md, "Standing strikes and downed thugs"). False when it did not
+	 * start one (a partner's press never does).
+	 */
+	bool TryFinisherInsteadOfStrike();
 
 	/** The camera's flat forward (the body's without a controller): what "in front" means for her. */
 	FVector GetViewForward() const;

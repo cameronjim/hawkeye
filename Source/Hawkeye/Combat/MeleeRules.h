@@ -179,6 +179,21 @@ public:
 	static bool IsFinisherTarget(const AThugCharacter* Thug, const FVector& From, float Range);
 
 	/**
+	 * True when Thug is on the floor (knocked down by clip or ragdoll, or limp) or getting up: a standing strike has no
+	 * body to meet, only the capsule he left standing where he fell.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Hawkeye|Melee")
+	static bool IsDownedForStrike(const AThugCharacter* Thug);
+
+	/**
+	 * The one question "can this attack hurt this target in his current posture". A strike by Kate or Clint
+	 * (bStrikerIsHawkeye) cannot hurt a thug who IsDownedForStrike unless the attack says it may
+	 * (FHawkeyeMeleeAttack::bMayStrikeDowned). Every other striker, and every other target, is unchanged.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Hawkeye|Melee")
+	static bool CanStrikeHurt(bool bStrikerIsHawkeye, const AActor* Target, bool bMayStrikeDowned);
+
+	/**
 	 * Seconds Thug has been telegraphing: into his swing's or bash's wind-up, or into a gunner's raised
 	 * pistol. Below 0 when he is not telegraphing.
 	 */

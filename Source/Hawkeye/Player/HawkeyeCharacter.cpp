@@ -2317,8 +2317,24 @@ bool AHawkeyeCharacter::StartLightAttack()
 	return StartComboLight();
 }
 
+bool AHawkeyeCharacter::TryFinisherInsteadOfStrike()
+{
+	if (!FinisherComponent || !MeleeComponent || !MeleeComponent->CanStartAttack() || IsDrawingBow()
+		|| Cast<AHawkeyePartnerController>(GetController())
+		|| FindMeleeAssistTarget() || !FinisherComponent->FindTarget())
+	{
+		return false;
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: a strike with only a thug on the floor in reach is the finisher."), *GetNameSafe(this));
+	return TryFinisher();
+}
+
 bool AHawkeyeCharacter::StartComboLight()
 {
+	if (TryFinisherInsteadOfStrike())
+	{
+		return true;
+	}
 	const int32 Step = Combo.GetNextStep();
 	FHawkeyeMeleeAttack Attack = GetComboAttack(Step);
 	Attack.Damage *= Combo.GetDamageMultiplier();
@@ -2336,6 +2352,10 @@ bool AHawkeyeCharacter::StartHeavyAttack()
 	FHawkeyeMeleeAttack Attack = HeavyAttack;
 	Attack.Damage *= Combo.GetDamageMultiplier();
 	bLightBuffered = false;
+	if (TryFinisherInsteadOfStrike())
+	{
+		return true;
+	}
 	if (!StartMelee(Attack, EHawkeyeStrikePose::Heavy))
 	{
 		return false;
@@ -2373,10 +2393,10 @@ bool AHawkeyeCharacter::StartMelee(const FHawkeyeMeleeAttack& Attack, EHawkeyeSt
 	// him through the wind-up, and the swing closes the gap (a root-motion clip warps to him).
 	const FVector Meant = GetMeleeAssistDirection();
 	FVector Facing = Meant;
-	AActor* Target = FindMeleeAssistTarget();
+	AActor* Target = FindMeleeAssistTarget(Attack.bMayStrikeDowned);
 	if (Target)
 	{
-		Facing = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		Facing =(Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		UE_LOG(LogHawkeye, Log, TEXT("%s: %s assist picks %s at %.0f cm, %.0f deg off where she meant."), *GetNameSafe(this),
 			*Attack.Name.ToString(), *GetNameSafe(Target), FVector::Dist2D(Target->GetActorLocation(), GetActorLocation()),
 			FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Facing, Meant.GetSafeNormal2D()), -1.f, 1.f))));
@@ -2432,7 +2452,7 @@ AActor* AHawkeyeCharacter::FindSoftLockTarget() const
 	for (TActorIterator<AThugCharacter> It(World); It; ++It)
 	{
 		const UHealthComponent* Health = It->GetHealthComponent();
-		if (Health && Health->IsAlive() && !It->IsLimp())
+		if (Health && Health->IsAlive() && !It->IsLimp() && !UHawkeyeMeleeRules::IsDownedForStrike(*It))
 		{
 			Thugs.Add(*It);
 			Where.Add(It->GetActorLocation());
@@ -2582,7 +2602,7 @@ void AHawkeyeCharacter::SetMoveInputDirectionForTest(const FVector& WorldDirecti
 	LastMoveInputSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 }
 
-AActor* AHawkeyeCharacter::FindMeleeAssistTarget() const
+AActor* AHawkeyeCharacter::FindMeleeAssistTarget(bool bMayStrikeDowned) const
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -2597,7 +2617,8 @@ AActor* AHawkeyeCharacter::FindMeleeAssistTarget() const
 	{
 		const UHealthComponent* Health = It->GetHealthComponent();
 		const FVector There = It->GetActorLocation();
-		if (Health && Health->IsAlive() && !It->IsLimp() && FVector::Dist2D(There, Here) <= MeleeAssistRange + 1.f)
+		if (Health && Health->IsAlive() && !It->IsLimp() && FVector::Dist2D(There, Here) <= MeleeAssistRange + 1.f
+			&& UHawkeyeMeleeRules::CanStrikeHurt(/*bStrikerIsHawkeye=*/true, *It, bMayStrikeDowned))
 		{
 			Thugs.Add(*It);
 			Where.Add(There);

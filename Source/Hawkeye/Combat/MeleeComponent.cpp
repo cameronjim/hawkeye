@@ -63,6 +63,11 @@ bool UMeleeComponent::StartAttack(const FHawkeyeMeleeAttack& Attack)
 	PendingDirection = FVector::ZeroVector;
 	SwingTarget = PendingTarget;
 	PendingTarget = nullptr;
+	if (SwingTarget.IsValid() && !CanHurtInPosture(SwingTarget.Get(), Attack.bMayStrikeDowned))
+	{
+		// Picked standing, down by the press (a buffered chain light): nobody to aim at.
+		SwingTarget = nullptr;
+	}
 	ContactPlan = FHawkeyeContactPlan();
 	bContactWhiff = false;
 	bApproachDone = false;
@@ -571,9 +576,32 @@ bool UMeleeComponent::GatherStrikePoints(TArray<FVector>& OutPoints) const
 	return OutPoints.Num() > 0;
 }
 
+bool UMeleeComponent::CanHurtInPosture(const AActor* Target, bool bMayStrikeDowned) const
+{
+	return UHawkeyeMeleeRules::CanStrikeHurt(Cast<AHawkeyeCharacter>(GetOwner()) != nullptr, Target, bMayStrikeDowned);
+}
+
+void UMeleeComponent::DropDownedSwingTarget()
+{
+	const AActor* Target = SwingTarget.Get();
+	if (!Target || CanHurtInPosture(Target, CurrentAttack.bMayStrikeDowned))
+	{
+		return;
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: %s lets go of %s, who is down or getting up; the swing goes where she faces."),
+		*GetNameSafe(GetOwner()), *CurrentAttack.Name.ToString(), *GetNameSafe(Target));
+	SwingTarget = nullptr;
+	if (bAssistSwings && bClipMovesOwner)
+	{
+		// No target: the warp comes off him (UpdateWarpTarget removes it).
+		UpdateWarpTarget();
+	}
+}
+
 bool UMeleeComponent::IsStrikeCandidate(const AActor* Candidate) const
 {
-	if (!Candidate || Candidate == GetOwner() || (!IgnoreTag.IsNone() && Candidate->ActorHasTag(IgnoreTag)))
+	if (!Candidate || Candidate == GetOwner() || (!IgnoreTag.IsNone() && Candidate->ActorHasTag(IgnoreTag))
+		|| !CanHurtInPosture(Candidate, CurrentAttack.bMayStrikeDowned))
 	{
 		return false;
 	}
@@ -1014,6 +1042,8 @@ void UMeleeComponent::AdvanceAttack(float DeltaSeconds)
 	{
 		return;
 	}
+	// A thug who has gone down since the pick is not aimed at any more.
+	DropDownedSwingTarget();
 	// The assist keeps the warp on him while he moves in the wind-up.
 	if (bAssistSwings && bClipMovesOwner && Phase == EMeleePhase::Windup && SwingTarget.IsValid())
 	{
@@ -1083,7 +1113,8 @@ AActor* UMeleeComponent::FindTarget(const FHawkeyeMeleeAttack& Attack) const
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Candidate = Hit.GetActor();
-		if (!Candidate || Candidate == Owner || (!IgnoreTag.IsNone() && Candidate->ActorHasTag(IgnoreTag)))
+		if (!Candidate || Candidate == Owner || (!IgnoreTag.IsNone() && Candidate->ActorHasTag(IgnoreTag))
+			|| !CanHurtInPosture(Candidate, Attack.bMayStrikeDowned))
 		{
 			continue;
 		}
@@ -1115,7 +1146,8 @@ AActor* UMeleeComponent::FindForgivenTarget() const
 	AActor* Target = SwingTarget.Get();
 	const AActor* Owner = GetOwner();
 	// Out of the warp's caps the swing whiffs honestly: nothing forgives it.
-	if (!bAssistSwings || bContactWhiff || !Target || !Owner || Target == Owner || (!IgnoreTag.IsNone() && Target->ActorHasTag(IgnoreTag)))
+	if (!bAssistSwings || bContactWhiff || !Target || !Owner || Target == Owner || (!IgnoreTag.IsNone() && Target->ActorHasTag(IgnoreTag))
+		|| !CanHurtInPosture(Target, CurrentAttack.bMayStrikeDowned))
 	{
 		return nullptr;
 	}
@@ -1157,6 +1189,14 @@ bool UMeleeComponent::ResolveSweep()
 				*GetNameSafe(Owner), *CurrentAttack.Name.ToString(), *GetNameSafe(Target),
 				Owner ? FVector::Dist2D(Owner->GetActorLocation(), Target->GetActorLocation()) : 0.f);
 		}
+	}
+	// Asked again at the point of damage: whoever the sweep or the forgiveness found, a thug who is down or getting up
+	// is missed (the swing is a whiff: nothing of the blow happens to him).
+	if (Target && !CanHurtInPosture(Target, CurrentAttack.bMayStrikeDowned))
+	{
+		UE_LOG(LogHawkeye, Log, TEXT("%s: %s finds %s down or getting up; it misses him."), *GetNameSafe(Owner),
+			*CurrentAttack.Name.ToString(), *GetNameSafe(Target));
+		return false;
 	}
 	UHealthComponent* Health = Target ? Target->FindComponentByClass<UHealthComponent>() : nullptr;
 	if (!Health)

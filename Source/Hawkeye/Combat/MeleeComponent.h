@@ -76,6 +76,13 @@ struct HAWKEYE_API FHawkeyeMeleeAttack
 	float LungeSeconds = 0.1f;
 
 	/**
+	 * Kate's and Clint's strike may hurt a thug who is knocked down or getting up (UHawkeyeMeleeRules::CanStrikeHurt). Off
+	 * for every attack: a ground strike is the move that would set it. The finisher does not go through this.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Melee")
+	bool bMayStrikeDowned = false;
+
+	/**
 	 * No parry answers it (UHawkeyeMeleeRules::ClassifyParry says None): it has its own telegraph (the "!!" and the
 	 * dodge key over him) and must be dodged. A boss's heavy swing; every thug's swing leaves it off.
 	 */
@@ -276,6 +283,13 @@ public:
 	/** Seconds left in the current phase. */
 	UFUNCTION(BlueprintPure, Category = "Melee")
 	float GetPhaseRemaining() const { return PhaseRemaining; }
+
+	/**
+	 * Whether the owner's strike can hurt Target in his current posture: the one predicate the pick's target, every sweep, the
+	 * forgiveness and the point of damage ask (UHawkeyeMeleeRules::CanStrikeHurt; only Kate's and Clint's strikes are bound by
+	 * it). bMayStrikeDowned is the attack's FHawkeyeMeleeAttack::bMayStrikeDowned.
+	 */
+	bool CanHurtInPosture(const AActor* Target, bool bMayStrikeDowned) const;
 
 	/**
 	 * The first living pawn with a health component, other than the owner and anything tagged
@@ -509,6 +523,9 @@ protected:
 	/** The assist target when the sweep missed him but the forgiveness still reaches him, else null. */
 	AActor* FindForgivenTarget() const;
 
+	/** Lets go of the swing's target when he has gone down or is getting up (no warp, turn or forgiveness for an empty capsule). */
+	void DropDownedSwingTarget();
+
 	/** An in-place swing's slide to its contact distance over the end of the wind-up (thugs: no lunge, no warp). */
 	void UpdateApproach();
 
@@ -524,7 +541,7 @@ protected:
 	 */
 	AActor* FindTargetByLimbs(FVector& OutPoint, FVector& OutVelocity);
 
-	/** A candidate the swing may hurt: alive, with health, not the owner, not IgnoreTag. */
+	/** A candidate the swing may hurt: alive, with health, not the owner, not IgnoreTag, and CanHurtInPosture. */
 	bool IsStrikeCandidate(const AActor* Candidate) const;
 
 	/** What the landed blow is: the contact point, its direction, its weight. */

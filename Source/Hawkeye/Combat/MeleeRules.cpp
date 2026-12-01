@@ -348,3 +348,13 @@ bool UHawkeyeMeleeRules::IsFinisherTarget(const AThugCharacter* Thug, const FVec
 	const FVector To = Where - From;
 	return To.Size2D() <= Range && FMath::Abs(To.Z) <= 200.f;
 }
+
+bool UHawkeyeMeleeRules::IsDownedForStrike(const AThugCharacter* Thug)
+{
+	return Thug && (Thug->IsKnockedDown() || Thug->IsGettingUp() || Thug->IsLimp());
+}
+
+bool UHawkeyeMeleeRules::CanStrikeHurt(bool bStrikerIsHawkeye, const AActor* Target, bool bMayStrikeDowned)
+{
+	return !bStrikerIsHawkeye || bMayStrikeDowned || !IsDownedForStrike(Cast<AThugCharacter>(Target));
+}
