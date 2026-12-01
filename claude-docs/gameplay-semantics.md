@@ -1514,9 +1514,11 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   one he goes to `Swing`. A thug on the ring who becomes pressed (the heavy, whom a punch does not stagger) leaves
   `HoldRing` or `BackOff` for it. `BackOff` is never entered while he is pressed. When she stops hitting him for
   `PressedMemorySeconds`, or steps out of `PressedRadius`, he goes back to the ring.
-- **A stagger no longer sets up a walk-away.** A stagger (`HitReaction`, a parry's included) sets his swing count toward
-  the back-off to 0. A swing the stagger cancels starts the cooldown a finished swing starts (`MeleeCooldownSeconds`, or
-  `PistolWhipCooldownSeconds` for a gunner's whip). He still gives his token back when staggered.
+- **A stagger no longer sets up a walk-away.** A stagger (`HitReaction`, a parry's included) or a knockdown sets his swing
+  count toward the back-off to 0. He still gives his token back when staggered, but a swing the stagger cancels sets no
+  cooldown (nor does a parried one): he may ask for his turn as soon as the stagger ends, so a thug she is hitting can
+  answer. (The first build put the cooldown on a cancelled swing; with a 0.5 s stagger and a 1.2 s cooldown a thug being
+  hit never answered, and the CrimeAmbush lap's pressure fell to 0 hits. Holding him off for a moment is C7's daze.)
 - **A pressed gunner fights back at close range.** A gunner is not `Crowded` while he is pressed. `Attack > Gunner >
   CloseQuarters`, tried first under `Gunner`, is entered when he is pressed or she is inside `CloseQuartersRange`
   (180 cm): he holds his ground facing her (stepping in when she is pressed on him from beyond the range) and strikes
@@ -1532,8 +1534,9 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   `RetreatToDistance` (450 cm; 600 until 2026-12-01). A gunner in cover leaves it for `CloseQuarters` or, crowded with his
   say had, for `BackAway`; he does not take cover while crowded.
 - **Back-pedal.** During `BackAway` and the melee `BackOff` he keeps facing his target while he moves (the movement does
-  not turn him to his path, `AThugAIController::SetBackPedal`) and turns toward her at the combat turn rate. These are
-  short moves on the walk clip; step clips are C6.
+  not turn him to his path, `AThugAIController::SetBackPedal`) and turns toward her at the combat turn rate. He walks
+  at `BackPedalSpeed` (200 cm/s) while he does, and at his usual speed again however the move ends. These are short
+  moves on the walk clip; step clips are C6.
 - **Turns are turns.** Where the controller turns a stopped or back-pedalling thug to face his target (holding still for
   a swing, a burst, a draw, on the ring, in `Pressed`, behind cover) he turns at `CombatTurnRateDegreesPerSecond` (540),
   never in one frame. A swing (or a whip) starts only once he faces her within `SwingFacingToleranceDegrees` (45): the
@@ -1544,7 +1547,7 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
   `MeleeSwingsBeforeBackOff` 3 (was 2), `MeleeBackOffDistance` 120 (was 200).
 - **Two melee attackers on Normal may both hold a token** (the owner's decision 11): `TokenGroupShare` on Normal is 1.0,
   so two attackers have a group budget of 2; the impact spacing still keeps their blows `ImpactIntervalSeconds` apart.
-  Story and Hard keep 0.5 ("Attack tokens").
+  Hard is 1.0 too, so it is never easier than Normal for a pair; Story keeps 0.5 ("Attack tokens").
 - Tests: `Hawkeye.ThugTree.Pressed*`, `Hawkeye.Thug.StaggerResetsTheBackOff`, `Hawkeye.Thug.TurnsAtARate`,
   `Hawkeye.Thug.RingAndBackOff`, `Hawkeye.Gunner.CloseQuarters*`, `Hawkeye.Gunner.RetreatRule`,
   `Hawkeye.Tokens.TwoMeleeOnNormal`.
@@ -2280,11 +2283,11 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
 - Each target (Kate, or Clint when a thug is fighting him) has two budgets, melee (fists, bat, the heavy's
   bash and swing) and ranged (a gunner's burst, an archer's draw): how many of her attackers may be
   attacking at once. Melee 1 / 2 / 3 and ranged 1 / 1 / 2 at Story / Normal / Hard, then scaled to the group:
-  at most `TokenGroupShare` (0.5 / 1.0 / 0.5; 0.5 on all three until 2026-12-01) of the attackers on that budget,
+  at most `TokenGroupShare` (0.5 / 1.0 / 1.0; 0.5 on all three until 2026-12-01) of the attackers on that budget,
   rounded up, never under 1 (`ScaleBudgetForGroup`). The attackers are everyone who asked on it in the last 3 s and is
   not dead (`RosterSeconds`), in line or not, so one staggered thug does not shrink the group. On Normal two thugs both
-  hold one, and more never pass Normal's two; on Story and Hard two thugs share one token, three or four share two,
-  Hard's three needs five or six.
+  hold one, and more never pass Normal's two; on Hard two thugs hold two and three or more hold Hard's three; on Story
+  every group shares Story's one.
   Story stays one swing and one shot.
 - Two at once come from different sides: a second (or third) melee token goes only to a waiter standing at least
   `MeleeSeparationDegrees` (90 / 60 / 45) round her from every melee holder (`IsSeparatedFromHolders`); the first in
