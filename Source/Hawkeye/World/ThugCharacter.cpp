@@ -978,16 +978,15 @@ void AThugCharacter::HitReaction(AActor* HitBy)
 	StaggerRemaining = StaggerSeconds;
 	UHawkeyeAudioSubsystem::PlayAt(this, StaggerSound, GetActorLocation(), TEXT("thug stagger"));
 
-	// A punch in the wind-up interrupts the swing: hitting first is the counter. The swing it cut costs him its
-	// cooldown, and the stagger starts his count toward a back-off again (gameplay-semantics.md, "Staying in the fight").
-	const FName CancelledSwing = MeleeComponent && MeleeComponent->IsAttacking() ? MeleeComponent->GetCurrentAttack().Name : NAME_None;
+	// A punch in the wind-up interrupts the swing: hitting first is the counter. The stagger starts his count toward a
+	// back-off again (gameplay-semantics.md, "Staying in the fight").
 	if (MeleeComponent)
 	{
 		MeleeComponent->CancelAttack();
 	}
 	if (AThugAIController* Brain = Cast<AThugAIController>(GetController()))
 	{
-		Brain->NotifyStaggered(HitBy, CancelledSwing);
+		Brain->NotifyStaggered(HitBy);
 	}
 
 	// Stop whatever he was doing and shove him back a step, away from the hit. On the floor the
@@ -1081,7 +1080,6 @@ void AThugCharacter::KnockdownFor(AActor* By, float Seconds, float LaunchSpeed)
 	bKnockedDown = true;
 	KnockdownRemaining = FMath::Max(Seconds, 0.f);
 	StaggerRemaining = 0.f;
-	const FName CancelledSwing = MeleeComponent && MeleeComponent->IsAttacking() ? MeleeComponent->GetCurrentAttack().Name : NAME_None;
 	if (MeleeComponent)
 	{
 		MeleeComponent->CancelAttack();
@@ -1089,7 +1087,7 @@ void AThugCharacter::KnockdownFor(AActor* By, float Seconds, float LaunchSpeed)
 	// Up again, he does not walk straight into a back-off either.
 	if (AThugAIController* Brain = Cast<AThugAIController>(GetController()))
 	{
-		Brain->NotifyStaggered(By, CancelledSwing);
+		Brain->NotifyStaggered(By);
 	}
 	if (AController* MyController = GetController())
 	{
@@ -1184,7 +1182,6 @@ void AThugCharacter::Parried(AActor* By, float Seconds)
 		return;
 	}
 	const FName Swing = MeleeComponent ? MeleeComponent->GetCurrentAttack().Name : NAME_None;
-	const bool bWasSwinging = MeleeComponent && MeleeComponent->IsAttacking();
 	if (MeleeComponent)
 	{
 		MeleeComponent->CancelAttack();
@@ -1192,11 +1189,6 @@ void AThugCharacter::Parried(AActor* By, float Seconds)
 	// A boss shrugs a parry off quickly.
 	Seconds = MaxParryStaggerSeconds > 0.f ? FMath::Min(Seconds, MaxParryStaggerSeconds) : Seconds;
 	StaggerFor(By, Seconds);
-	// The parried swing costs its cooldown, as one a punch cuts short does.
-	if (AThugAIController* Brain = Cast<AThugAIController>(GetController()); Brain && bWasSwinging)
-	{
-		Brain->NotifyStaggered(By, Swing);
-	}
 	ParryStaggerRemaining = FMath::Max(Seconds, 0.f);
 	StartHitLean(By);
 	UE_LOG(LogHawkeye, Log, TEXT("%s: %s parried by %s, staggered %.1f s."), *GetName(), *Swing.ToString(), *GetNameSafe(By),

@@ -493,8 +493,8 @@ bool FHawkeyeThugStaggerResets::RunTest(const FString& Parameters)
 
 	Thug->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
 	TestFalse(TEXT("Her punch cancels the swing"), Melee->IsAttacking());
-	TestEqual(TEXT("The cancelled swing starts the cooldown a finished one would"), Brain->GetMeleeCooldownRemaining(),
-		Brain->MeleeCooldownSeconds);
+	TestEqual(TEXT("The cancelled swing sets no cooldown: he may ask again once the stagger ends"),
+		Brain->GetMeleeCooldownRemaining(), 0.f);
 	TestEqual(TEXT("And the count toward the back-off starts again"), Brain->GetSwingsSinceBackOff(), 0);
 	TestFalse(TEXT("No back-off is owed"), Brain->Senses(EThugSense::BackOffOwed));
 	StepFight(TestWorld, Brain, Brain->ThinkIntervalSeconds);
@@ -621,6 +621,7 @@ bool FHawkeyeThugRingAndBackOff::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A back-off starts"), Brain->StartBackOff());
 	TestTrue(TEXT("Back-pedalling: the movement does not turn him to his path"),
 		Brain->IsBackPedalling() && !Thug->GetCharacterMovement()->bOrientRotationToMovement);
+	TestEqual(TEXT("At BackPedalSpeed, 200 cm/s, not the rush"), Thug->GetCharacterMovement()->MaxWalkSpeed, 200.f);
 	Thug->SetActorRotation(FRotator(0.f, 0.f, 0.f));
 	for (int32 Step = 0; Step < 8; ++Step)
 	{
@@ -629,6 +630,7 @@ bool FHawkeyeThugRingAndBackOff::RunTest(const FString& Parameters)
 	TestTrue(TEXT("He turns to face her as he goes"), FacingError(Thug, Kate) <= 1.f);
 	Brain->EndBackOff();
 	TestTrue(TEXT("Done, the movement turns him again"), !Brain->IsBackPedalling() && Thug->GetCharacterMovement()->bOrientRotationToMovement);
+	TestEqual(TEXT("And he is back at his rush speed"), Thug->GetCharacterMovement()->MaxWalkSpeed, Brain->RushSpeed);
 	return true;
 }
 

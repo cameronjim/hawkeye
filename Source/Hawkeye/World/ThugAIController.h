@@ -279,6 +279,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Fight", meta = (ClampMin = "1.0"))
 	float CombatTurnRateDegreesPerSecond = 540.f;
 
+	/** How fast he walks while moving away facing his target (the melee back-off, the gunner's back-away), cm/s. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Fight", meta = (ClampMin = "0.0"))
+	float BackPedalSpeed = 200.f;
+
 	/** A downed target is circled at this distance, cm: nothing new is started on her (a swing under way finishes). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Behaviour", meta = (ClampMin = "0.0"))
 	float StandOffDistance = 450.f;
@@ -432,10 +436,10 @@ public:
 	void NotifyHitBy(AActor* By);
 
 	/**
-	 * He was staggered (or knocked down): the swing count toward the back-off starts again, and a swing the blow
-	 * cancelled (CancelledSwing, NAME_None for none) starts its cooldown as a finished one would. The thug calls it.
+	 * He was staggered (or knocked down): the swing count toward the back-off starts again. No cooldown is set: he may
+	 * ask for his turn as soon as the stagger ends. The thug calls it.
 	 */
-	void NotifyStaggered(AActor* By, FName CancelledSwing);
+	void NotifyStaggered(AActor* By);
 
 	/** Swings finished since he last stepped back (or was staggered). */
 	int32 GetSwingsSinceBackOff() const { return SwingsSinceBackOff; }
@@ -680,7 +684,8 @@ public:
 
 	/**
 	 * Back-pedal on: the movement no longer turns him to his path (bOrientRotationToMovement off), so a move away
-	 * keeps him facing the way the caller turns him (TurnTowardTarget). Off gives the movement back its turning.
+	 * keeps him facing the way the caller turns him (TurnTowardTarget), and he walks at BackPedalSpeed. Off gives the
+	 * movement back its turning and his usual speed (ApplyMoveSpeed).
 	 */
 	void SetBackPedal(bool bOn);
 

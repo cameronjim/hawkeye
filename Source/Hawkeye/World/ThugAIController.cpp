@@ -512,6 +512,12 @@ void AThugAIController::ApplyMoveSpeed()
 	{
 		return;
 	}
+	// Stepping back facing her he goes slowly, whoever he is (gameplay-semantics.md, "Staying in the fight").
+	if (bBackPedal)
+	{
+		Movement->MaxWalkSpeed = BackPedalSpeed;
+		return;
+	}
 	// The heavy never rushes: he walks at his own pace behind the shield.
 	const bool bRush = Thug->IsAlerted() && !Thug->IsGunner() && !Thug->IsArcher() && !Thug->IsHeavy();
 	Movement->MaxWalkSpeed = bRush ? RushSpeed : BaseWalkSpeed;
@@ -816,30 +822,16 @@ void AThugAIController::NotifyHitBy(AActor* By)
 	LastHitSeconds = GetNowSeconds();
 }
 
-void AThugAIController::NotifyStaggered(AActor* By, FName CancelledSwing)
+void AThugAIController::NotifyStaggered(AActor* By)
 {
-	const AThugCharacter* Thug = GetThug();
-	if (!Thug)
+	// A hit thug never comes out of it into a back-off: the count toward it starts again. No cooldown: he may ask for
+	// his turn as soon as the stagger ends, so a thug she is hitting can answer (a daze that holds him off is C7's).
+	if (SwingsSinceBackOff > 0)
 	{
-		return;
+		UE_LOG(LogHawkeye, Verbose, TEXT("%s: staggered by %s; swing count toward the back-off reset."), *GetNameSafe(GetPawn()),
+			*GetNameSafe(By));
 	}
-	// A hit thug never comes out of it into a back-off: the count toward it starts again.
 	SwingsSinceBackOff = 0;
-	if (CancelledSwing.IsNone())
-	{
-		return;
-	}
-	// The swing it cut short costs him what a finished one would.
-	if (CancelledSwing == Thug->PistolWhipAttack.Name && Thug->IsGunner())
-	{
-		PistolWhipCooldownRemaining = PistolWhipCooldownSeconds;
-	}
-	else
-	{
-		MeleeCooldownRemaining = MeleeCooldownSeconds;
-	}
-	UE_LOG(LogHawkeye, Log, TEXT("%s: %s swing cut short by %s; cooldown on, swing count reset."), *Thug->GetName(),
-		*CancelledSwing.ToString(), *GetNameSafe(By));
 }
 
 // --- Think -----------------------------------------------------------------------------------------
@@ -1249,6 +1241,7 @@ void AThugAIController::SetBackPedal(bool bOn)
 	{
 		return;
 	}
+	ApplyMoveSpeed();
 	// Short moves away from her are back-pedals: the body is held toward her, not turned along the path (step clips
 	// for them are phase C6 of docs/research/PLAN_COMBAT.md).
 	if (bOn)

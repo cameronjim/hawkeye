@@ -476,7 +476,7 @@ bool FHawkeyeGunnerWhipCancelled::RunTest(const FString& Parameters)
 	}
 	Gunner->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
 	TestFalse(TEXT("Her punch cuts it short"), Brain->IsWhipping());
-	TestEqual(TEXT("And it costs the whip's cooldown"), Brain->GetPistolWhipCooldownRemaining(), Brain->PistolWhipCooldownSeconds);
+	TestEqual(TEXT("And sets no cooldown: he may whip again once the stagger ends"), Brain->GetPistolWhipCooldownRemaining(), 0.f);
 	return true;
 }
 
