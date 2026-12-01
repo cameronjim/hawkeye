@@ -42,7 +42,7 @@ TREE_NAME = "ST_Thug"
 QUERY_NAME = "EQS_CoverPoints"
 ARCHER_NAME = "BP_Archer"
 BUILD_TAG = "HawkeyeBuild"
-TREE_BUILD = "thug-tree-2"          # bump when UHawkeyeThugTreeBuilder's tree changes
+TREE_BUILD = "thug-tree-3"          # bump when UHawkeyeThugTreeBuilder's tree changes
 QUERY_BUILD = "cover-query-1"       # bump when FillCoverQuery changes
 
 M_ARCHER_SUIT = ARCHER_MATERIAL_PATH + "/M_ArcherSuit"

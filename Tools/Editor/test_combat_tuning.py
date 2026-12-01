@@ -1,5 +1,5 @@
 """The combat tuning file's plain logic (_combat_tuning.py): float shortening, the entry shape, the stable text, the
-write-only-when-changed rule and the never-overwrite decision.
+write-only-when-changed rule, the never-overwrite decision and the recapture switch.
 
     python -B -m unittest Tools/Editor/test_combat_tuning.py
 """
@@ -114,6 +114,16 @@ class DecideTests(unittest.TestCase):
         self.assertTrue(ct.force_requested({"HAWKEYE_TUNING_FORCE": "1"}))
         self.assertFalse(ct.force_requested({"HAWKEYE_TUNING_FORCE": "0"}))
         self.assertFalse(ct.force_requested({}))
+
+    def test_recapture_reads_its_own_variable(self):
+        self.assertTrue(ct.recapture_requested({"HAWKEYE_TUNING_RECAPTURE": "1"}))
+        self.assertFalse(ct.recapture_requested({"HAWKEYE_TUNING_RECAPTURE": "0"}))
+        self.assertFalse(ct.recapture_requested({"HAWKEYE_TUNING_FORCE": "1"}))
+        self.assertFalse(ct.force_requested({"HAWKEYE_TUNING_RECAPTURE": "1"}))
+
+    def test_recapture_replaces_only_what_differs_from_the_class(self):
+        self.assertEqual(ct.decide_recapture(self.OTHER, self.SAME), "recapture")
+        self.assertEqual(ct.decide_recapture({"v": 1.00000001}, self.SAME), "keep")
 
 
 if __name__ == "__main__":

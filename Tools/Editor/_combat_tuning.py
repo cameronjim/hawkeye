@@ -16,6 +16,7 @@ import struct
 
 THUG_CLASS_KEY = "_thug_class"
 FORCE_VARIABLE = "HAWKEYE_TUNING_FORCE"
+RECAPTURE_VARIABLE = "HAWKEYE_TUNING_RECAPTURE"
 
 
 def tuning_path(repo_root):
@@ -109,9 +110,26 @@ def write_if_changed(path, entries):
     return True
 
 
-def force_requested(environ=None):
+def _switch_on(name, environ):
     environ = os.environ if environ is None else environ
-    return environ.get(FORCE_VARIABLE, "").strip() not in ("", "0")
+    return environ.get(name, "").strip() not in ("", "0")
+
+
+def force_requested(environ=None):
+    return _switch_on(FORCE_VARIABLE, environ)
+
+
+def recapture_requested(environ=None):
+    """HAWKEYE_TUNING_RECAPTURE=1: every asset is captured again from its class's defaults, the file ignored.
+
+    For a change that adds fields or changes C++ defaults. It discards whatever was tuned in the editor.
+    """
+    return _switch_on(RECAPTURE_VARIABLE, environ)
+
+
+def decide_recapture(asset_entry, captured_entry):
+    """With the recapture switch: 'recapture' an asset whose values are not its class's capture, else 'keep'."""
+    return "recapture" if entries_differ(asset_entry, captured_entry) else "keep"
 
 
 def decide(existed, file_entry, asset_entry, force):

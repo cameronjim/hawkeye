@@ -18,7 +18,10 @@ Then:
 The assets start as today's values, so nothing in play changes. Tools/Data/Combat/tuning.json (written by
 export_combat_tuning.py) holds what was tuned: a NEW asset takes its entry from the file; an asset that already exists is
 never overwritten. When it differs from the file the script logs one "differs" line (run export_combat_tuning.py to keep
-the editor's values, or set HAWKEYE_TUNING_FORCE=1 and run this again to take the file's). Idempotent: safe to run twice.
+the editor's values, or set HAWKEYE_TUNING_FORCE=1 and run this again to take the file's). HAWKEYE_TUNING_RECAPTURE=1
+captures every asset again from its class's defaults and ignores the file: for a change that adds fields or changes the
+C++ defaults (then run export_combat_tuning.py and commit the assets and the JSON). It discards whatever was tuned in the
+editor. Idempotent: safe to run twice.
 Plain logic (comparing, merging, formatting) lives in _combat_tuning.py. claude-docs/gameplay-semantics.md, "Combat tuning
 assets".
 """
@@ -102,7 +105,7 @@ def capture_new(asset_class, source_class, is_profile, name):
     return scratch
 
 
-def build_asset(name, source_folder, source_name, is_profile, file_entries, force):
+def build_asset(name, source_folder, source_name, is_profile, file_entries, force, recapture=False):
     full = c.asset_path(DATA_PATH, name)
     source_class = c.load_generated_class(source_folder, source_name)
     existing = c.load_or_none(full)
@@ -123,7 +126,7 @@ def build_asset(name, source_folder, source_name, is_profile, file_entries, forc
             return None
         ok = import_entry(asset, captured, is_profile)
         note = "captured from " + source_name
-        if ok and ct.decide(False, file_entry, captured, force) == "import":
+        if ok and not recapture and ct.decide(False, file_entry, captured, force) == "import":
             ok = import_entry(asset, file_entry, is_profile)
             note = "tuning.json"
         if not ok:
@@ -134,6 +137,8 @@ def build_asset(name, source_folder, source_name, is_profile, file_entries, forc
         return asset
 
     current = export_entry(existing, is_profile)
+    if recapture:
+        return recapture_existing(existing, full, asset_class, source_class, current, is_profile, name, source_name)
     decision = ct.decide(True, file_entry, current, force)
     if decision == "differs":
         c.log("differs", full, "tuning.json has other values; run export_combat_tuning.py to keep the editor's, "
@@ -146,6 +151,26 @@ def build_asset(name, source_folder, source_name, is_profile, file_entries, forc
             c.log("FAILED", full, "tuning.json did not import")
     else:
         c.log("exists", full)
+    return existing
+
+
+def recapture_existing(existing, full, asset_class, source_class, current, is_profile, name, source_name):
+    """HAWKEYE_TUNING_RECAPTURE: the existing asset takes its class's defaults again (editor tuning is lost)."""
+    if source_class is None:
+        c.log("skipped", full, "{0} is not there to recapture from".format(source_name))
+        return existing
+    scratch = capture_new(asset_class, source_class, is_profile, name)
+    if scratch is None:
+        return existing
+    captured = export_entry(scratch, is_profile)
+    if ct.decide_recapture(current, captured) == "keep":
+        c.log("exists", full, "already its class's defaults")
+        return existing
+    if import_entry(existing, captured, is_profile):
+        c.save(existing)
+        c.log("updated", full, "recaptured from {0} ({1})".format(source_name, ct.RECAPTURE_VARIABLE))
+    else:
+        c.log("FAILED", full, "the recapture did not import")
     return existing
 
 
@@ -220,10 +245,13 @@ def run():
         return
     file_entries = ct.load_entries(ct.tuning_path(c.project_dir()))
     force = ct.force_requested()
+    recapture = ct.recapture_requested()
+    if recapture:
+        c.log("note", DATA_PATH, "{0} is set: every asset is captured again from its class".format(ct.RECAPTURE_VARIABLE))
     for name, folder, source in MOVE_SETS:
-        build_asset(name, folder, source, False, file_entries, force)
+        build_asset(name, folder, source, False, file_entries, force, recapture)
     for name, folder, source in PROFILES:
-        build_asset(name, folder, source, True, file_entries, force)
+        build_asset(name, folder, source, True, file_entries, force, recapture)
     for folder, bp_name, asset_name in MOVE_SET_WIRING:
         wire_move_set(folder, bp_name, asset_name)
     for folder, bp_name, wanted in THUG_WIRING:
