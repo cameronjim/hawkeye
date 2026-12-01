@@ -18,6 +18,7 @@
 #include "World/ThugAIController.h"
 #include "World/ThugCharacter.h"
 #include "World/ThugHearing.h"
+#include "World/ThugShout.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -150,8 +151,9 @@ bool FHawkeyeInteriorSquadCrew::RunTest(const FString& Parameters)
 	}
 	SpotterBrain->SetTarget(Kate);
 	SpotterBrain->ReportStimulus(EStimulusKind::Hearing, Kate->GetActorLocation(), true, SpotterBrain->GunshotLoudnessThreshold);
-	ThinkThug(SpotterBrain, 1.6f);
-	TestEqual(TEXT("His own crew, 6 m off with a line to him: suspicious"), Mate->GetAlertState(), EThugAlertState::Suspicious);
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(TestWorld.Get());
+	Shouts->Advance(SpotterBrain->SquadAlertDelay + 0.1f);
+	TestEqual(TEXT("His own crew, 6 m off: alerted by his shout"), Mate->GetAlertState(), EThugAlertState::Alerted);
 	TestEqual(TEXT("Another crew just as near: calm"), Stranger->GetAlertState(), EThugAlertState::Calm);
 	TestEqual(TEXT("A thug with no crew: calm"), Loner->GetAlertState(), EThugAlertState::Calm);
 
@@ -161,8 +163,8 @@ bool FHawkeyeInteriorSquadCrew::RunTest(const FString& Parameters)
 	SpawnThug(TestWorld, FVector(600.f, 600.f, 0.f), EThugWeapon::Fists, NAME_None, Other);
 	LonerBrain->SetTarget(Kate);
 	LonerBrain->ReportStimulus(EStimulusKind::Hearing, Kate->GetActorLocation(), true, LonerBrain->GunshotLoudnessThreshold);
-	ThinkThug(LonerBrain, 1.6f);
-	TestEqual(TEXT("No crew tells no crew"), Other ? Other->GetAlertState() : EThugAlertState::Calm, EThugAlertState::Suspicious);
+	Shouts->Advance(LonerBrain->SquadAlertDelay + 0.1f);
+	TestEqual(TEXT("No crew tells no crew"), Other ? Other->GetAlertState() : EThugAlertState::Calm, EThugAlertState::Alerted);
 	return true;
 }
 

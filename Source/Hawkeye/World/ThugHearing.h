@@ -23,6 +23,9 @@ namespace HawkeyeThugHearing
 	/** How far above both ends the second line runs, cm. Under an interior ceiling from standing height. */
 	static constexpr float OverheadRise = 150.f;
 
+	/** Head height above a thug's capsule centre, where a noise is heard and a shout comes from, cm. */
+	static constexpr float EarHeight = 60.f;
+
 	/** A closed door on the way cuts the range to this share of it. */
 	static constexpr float ClosedDoorFactor = 0.25f;
 

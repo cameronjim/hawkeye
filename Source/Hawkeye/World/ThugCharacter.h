@@ -703,7 +703,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Loot")
 	TArray<TObjectPtr<APickupActor>> CarriedPickups;
 
-	/** His crew. His squad alert reaches only thugs of the same group; None reaches only None. */
+	/** His crew. His shout reaches only thugs of the same group; None reaches only None. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Squad")
 	FName AlertGroup;
 

@@ -32,13 +32,14 @@
 #include "TimerManager.h"
 #include "World/GrappleAnchor.h"
 #include "World/ThugHearing.h"
+#include "World/ThugShout.h"
 #include "World/ThugTreeComponent.h"
 #include "Settings/DifficultySubsystem.h"
 
 namespace HawkeyeThugBrain
 {
 	/** Eye height above the capsule centre for line checks, cm. */
-	static constexpr float EyeHeight = 60.f;
+	static constexpr float EyeHeight = HawkeyeThugHearing::EarHeight;
 	/** A cover point this close to the one he is leaving is the same cover, cm. */
 	static constexpr float SameCoverDistance = 200.f;
 	/** A cover point more than this above or below him is another level (a fire escape, an awning), cm. */
@@ -491,13 +492,18 @@ void AThugAIController::SetState(EThugAlertState NewState)
 
 	if (NewState == EThugAlertState::Alerted)
 	{
-		// The squad hears about it after SquadAlertDelay (claude-docs/gameplay-semantics.md).
-		bSquadAlertPending = true;
-		SquadAlertRemaining = SquadAlertDelay;
+		// A new alert: his own senses make him shout to his crew after SquadAlertDelay; being told by a shout never does
+		// (claude-docs/gameplay-semantics.md, "The squad alert is a shout").
+		bHasShouted = false;
+		if (!bAlertedByShout)
+		{
+			QueueShout();
+		}
 	}
 	else
 	{
-		bSquadAlertPending = false;
+		bAlertedByShout = false;
+		bHasShouted = false;
 		CancelArcherDraw(TEXT("no longer alerted"));
 		StopMovement();
 	}
@@ -703,69 +709,66 @@ void AThugAIController::UpdateAimedAt()
 	bAimedAt = IsAimedAtPoint(View, Forward, Me->GetActorLocation() + FVector(0.f, 0.f, 20.f), AimedAtToleranceDegrees);
 }
 
-void AThugAIController::UpdateSquadAlert(float DeltaSeconds)
+void AThugAIController::QueueShout()
 {
-	if (!bSquadAlertPending)
-	{
-		return;
-	}
-	SquadAlertRemaining -= DeltaSeconds;
-	if (SquadAlertRemaining > 0.f)
-	{
-		return;
-	}
-	bSquadAlertPending = false;
 	AThugCharacter* Me = GetThug();
-	UWorld* World = GetWorld();
-	if (!Me || !World || !Me->IsAlerted())
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(this);
+	if (!Me || !Shouts)
 	{
 		return;
 	}
-	const FVector Where = IsValid(TargetActor) ? TargetActor->GetActorLocation() : LastStimulusLocation;
-	const FVector MyEye = Me->GetActorLocation() + FVector(0.f, 0.f, HawkeyeThugBrain::EyeHeight);
-	int32 Told = 0;
-	for (TActorIterator<AThugCharacter> It(World); It; ++It)
-	{
-		AThugCharacter* Other = *It;
-		const UHealthComponent* Health = Other ? Other->GetHealthComponent() : nullptr;
-		// Another crew (AlertGroup) is never told.
-		if (Other == Me || !Health || !Health->IsAlive() || Other->IsLimp() || Other->IsAlerted() || Other->AlertGroup != Me->AlertGroup
-			|| FVector::Dist(Other->GetActorLocation(), Me->GetActorLocation()) > SquadAlertRadius)
-		{
-			continue;
-		}
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(ThugSquad), false, Me);
-		Params.AddIgnoredActor(Other);
-		const FVector OtherEye = Other->GetActorLocation() + FVector(0.f, 0.f, HawkeyeThugBrain::EyeHeight);
-		if (World->LineTraceTestByChannel(MyEye, OtherEye, ECC_Visibility, Params))
-		{
-			continue;
-		}
-		if (AThugAIController* Brain = Cast<AThugAIController>(Other->GetController()))
-		{
-			Brain->ReceiveSquadAlert(Where, Me);
-			++Told;
-		}
-	}
-	UE_LOG(LogHawkeye, Log, TEXT("%s: squad alert after %.1f s: %d thug(s) within %.0f cm with a line to him."),
-		*Me->GetName(), SquadAlertDelay, Told, SquadAlertRadius);
+	bHasShouted = true;
+	Shouts->Queue(Me, this, SquadAlertDelay, SquadAlertRadius);
 }
 
-void AThugAIController::ReceiveSquadAlert(FVector Location, AThugCharacter* From)
+void AThugAIController::ShoutNow()
 {
-	AThugCharacter* Thug = GetThug();
-	if (!Thug || Thug->IsAlerted() || bPacified)
+	AThugCharacter* Me = GetThug();
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(this);
+	if (!Me || !Shouts || !Me->IsAlerted())
 	{
 		return;
 	}
-	LastStimulusLocation = Location;
-	InvestigateElapsed = 0.f;
-	if (Thug->GetAlertState() == EThugAlertState::Calm)
+	// One shout per alert: a pending one is sent now instead of a second being made.
+	if (!bHasShouted)
 	{
-		SetState(EThugAlertState::Suspicious);
+		QueueShout();
 	}
-	UE_LOG(LogHawkeye, Log, TEXT("%s: squad alert from %s, suspicious toward %s."), *Thug->GetName(), *GetNameSafe(From),
-		*Location.ToCompactString());
+	Shouts->Expedite(Me);
+}
+
+float AThugAIController::GetShoutRemaining() const
+{
+	const UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(this);
+	return Shouts ? Shouts->GetRemaining(GetThug()) : -1.f;
+}
+
+bool AThugAIController::CanBeTold() const
+{
+	const AThugCharacter* Thug = GetThug();
+	const UHealthComponent* Health = Thug ? Thug->GetHealthComponent() : nullptr;
+	return Thug && Health && Health->IsAlive() && bThinkingEnabled && !bPacified && !Thug->IsLimp() && !Thug->IsIncapacitated()
+		&& !Thug->IsAlerted();
+}
+
+bool AThugAIController::ReceiveShout(AActor* Target, FVector Where, AThugCharacter* From)
+{
+	if (!CanBeTold())
+	{
+		return false;
+	}
+	AThugCharacter* Thug = GetThug();
+	LastStimulusLocation = Where;
+	if (IsValid(Target))
+	{
+		TargetActor = Target;
+	}
+	// Told, not alerted by his own senses: he joins the fight and does not shout in his turn.
+	bAlertedByShout = true;
+	SetState(EThugAlertState::Alerted);
+	UE_LOG(LogHawkeye, Log, TEXT("%s: told by %s, alerted toward %s (target %s)."), *Thug->GetName(), *GetNameSafe(From),
+		*Where.ToCompactString(), *GetNameSafe(Target));
+	return true;
 }
 
 void AThugAIController::SetPacified(bool bInPacified)
@@ -780,7 +783,6 @@ void AThugAIController::SetPacified(bool bInPacified)
 		bPerceivesTarget = false;
 		bSeesTarget = false;
 		TargetActor = nullptr;
-		bSquadAlertPending = false;
 		SetState(EThugAlertState::Calm);
 	}
 	UE_LOG(LogHawkeye, Log, TEXT("%s: %s."), *GetNameSafe(GetPawn()), bPacified ? TEXT("calm for a challenge, ignoring the player")
@@ -796,6 +798,19 @@ void AThugAIController::NotifyDamaged(AActor* By)
 		return;
 	}
 	NotifyHitBy(By);
+	// A hit from the player is a shout at once: she is who did it, he is Alerted, and his crew is told with no delay
+	// (unless he has shouted in this alert). A stealth kill never gets here: he did not survive it.
+	APawn* ByPawn = Cast<APawn>(By);
+	if (const AController* ByController = Cast<AController>(By))
+	{
+		ByPawn = ByController->GetPawn();
+	}
+	if (ByPawn && ByPawn->IsPlayerControlled() && ByPawn != GetPawn() && bThinkingEnabled && !bPacified)
+	{
+		SetTarget(ByPawn);
+		ReportStimulus(EStimulusKind::Hearing, ByPawn->GetActorLocation(), true, GunshotLoudnessThreshold);
+		ShoutNow();
+	}
 	if (Burst.IsActive())
 	{
 		CancelBurst(*FString::Printf(TEXT("hit by %s"), *GetNameSafe(By)));
@@ -852,7 +867,6 @@ void AThugAIController::Think(float DeltaSeconds)
 			bLoggedJamHold = false;
 		}
 	}
-	UpdateSquadAlert(DeltaSeconds);
 	UpdateCrowdedClock();
 
 	AThugCharacter* Thug = GetThug();

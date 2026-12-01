@@ -25,7 +25,7 @@ enum class EStimulusKind : uint8
 
 /**
  * Thug brain, split in two. The controller is the senses and the hands: perception, the archer's own sight
- * check, smoke, the squad alert and the clocks that move Calm, Suspicious and Alerted run on a 0.25 s think;
+ * check, smoke and the clocks that move Calm, Suspicious and Alerted run on a 0.25 s think;
  * moving, aiming, the pistol's burst, the bow and the swing are actuators. ST_Thug (the pawn's ThugStateTree,
  * built headless by UHawkeyeThugTreeBuilder) is the one place that decides what he does: its conditions ask
  * Senses, its tasks call the actuators, and it ticks every frame on UHawkeyeThugTreeComponent.
@@ -45,9 +45,9 @@ enum class EStimulusKind : uint8
  *             RetreatTriggerDistance and he has had his say; the archer zipping to another roof's grapple
  *             anchor when she is inside ArcherCloseRange.
  *
- * Alerted drops to Suspicious after LoseTargetSeconds with no perception. Going Alerted tells the
- * squad: after SquadAlertDelay, thugs within SquadAlertRadius with a line of sight to him turn
- * Suspicious toward where he last had her.
+ * Alerted drops to Suspicious after LoseTargetSeconds with no perception. Going Alerted by his own senses
+ * or a hit shouts to the crew: after SquadAlertDelay, thugs of his AlertGroup within SquadAlertRadius who can hear him
+ * are Alerted on her too (UHawkeyeShoutSubsystem).
  */
 UCLASS(Blueprintable, BlueprintType)
 class HAWKEYE_API AThugAIController : public AAIController
@@ -204,11 +204,11 @@ public:
 
 	// --- Squad ---------------------------------------------------------------------------------------
 
-	/** After going Alerted, this long before the squad hears about it, seconds. */
+	/** After going Alerted, this long before his shout goes out, seconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Squad", meta = (ClampMin = "0.0"))
-	float SquadAlertDelay = 1.5f;
+	float SquadAlertDelay = 0.4f;
 
-	/** Thugs this close, with a line of sight to him, are told, cm. */
+	/** Crewmates this close who can hear him are told, cm. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Thug|Squad", meta = (ClampMin = "0.0"))
 	float SquadAlertRadius = 1500.f;
 
@@ -380,7 +380,7 @@ public:
 
 	/**
 	 * A side challenge is running nearby (UChallengeSubsystem): he drops to Calm, lets go of his target,
-	 * and neither sees, hears, nor takes a squad alert about anyone until cleared. He keeps patrolling.
+	 * and neither sees, hears, nor takes a shout about anyone until cleared. He keeps patrolling.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Thug")
 	void SetPacified(bool bInPacified);
@@ -447,13 +447,27 @@ public:
 	/** Seconds of the pistol whip's cooldown left. */
 	float GetPistolWhipCooldownRemaining() const { return PistolWhipCooldownRemaining; }
 
-	/** A squad mate went Alerted and can see him: Suspicious toward Location unless he is already Alerted. */
-	UFUNCTION(BlueprintCallable, Category = "Thug|Squad")
-	void ReceiveSquadAlert(FVector Location, AThugCharacter* From);
+	/**
+	 * A crewmate's shout reached him (UHawkeyeShoutSubsystem): he becomes Alerted with Target as his own and Where as the
+	 * last place she was, and does not shout in his turn. False, and nothing changes, when he cannot be told (CanBeTold).
+	 */
+	bool ReceiveShout(AActor* Target, FVector Where, AThugCharacter* From);
 
-	/** Seconds until this thug's squad alert goes out; below 0 when none is pending. */
+	/** Whether a shout can reach him: alive, thinking, not pacified, not limp or incapacitated, and not Alerted already. */
+	bool CanBeTold() const;
+
+	/** Sends his shout now, as a hit does: a pending one goes out, else one is made, unless he shouted in this alert. */
+	void ShoutNow();
+
+	/** Seconds until his shout goes out; below 0 when none is pending. */
 	UFUNCTION(BlueprintPure, Category = "Thug|Squad")
-	float GetSquadAlertRemaining() const { return bSquadAlertPending ? SquadAlertRemaining : -1.f; }
+	float GetShoutRemaining() const;
+
+	/** Whether he has shouted (or has one pending) in this alert. */
+	bool HasShouted() const { return bHasShouted; }
+
+	/** Whether this alert came from a crewmate's shout rather than his own senses. */
+	bool WasAlertedByShout() const { return bAlertedByShout; }
 
 	// --- What ST_Thug is doing (read from its active states) --------------------------------------
 
@@ -895,8 +909,8 @@ protected:
 	/** The gunner's read of whether she is aiming at him. Think runs it. */
 	void UpdateAimedAt();
 
-	/** Counts the squad alert down and sends it. Think runs it. */
-	void UpdateSquadAlert(float DeltaSeconds);
+	/** Hands his shout to the world's shout subsystem, which owns it from here. */
+	void QueueShout();
 
 	/** A clear line from this pawn's eyes to Point, ignoring IgnoreActor. */
 	bool HasLineTo(const FVector& Point, const AActor* IgnoreActor) const;
@@ -1042,9 +1056,9 @@ private:
 	/** Senses back on (thinking, a challenge over): what perception already sees counts now, not at its next change. */
 	void ResyncPerception();
 
-	/** Squad alert. */
-	bool bSquadAlertPending = false;
-	float SquadAlertRemaining = 0.f;
+	/** Squad shout: whether he has made his one in this alert, and whether this alert was a crewmate's shout. */
+	bool bHasShouted = false;
+	bool bAlertedByShout = false;
 
 	FTimerHandle ThinkTimerHandle;
 };

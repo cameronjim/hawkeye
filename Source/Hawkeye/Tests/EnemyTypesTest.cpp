@@ -4,8 +4,12 @@
 #include "Combat/BowDefinition.h"
 #include "Combat/HealthComponent.h"
 #include "Combat/MeleeComponent.h"
+#include "Combat/Takedownable.h"
 #include "Combat/WeaponComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Perception/AIPerceptionSystem.h"
 #include "EngineUtils.h"
 #include "EnvironmentQuery/EnvQuery.h"
 #include "Misc/AutomationTest.h"
@@ -15,6 +19,7 @@
 #include "World/GrappleAnchor.h"
 #include "World/ThugAIController.h"
 #include "World/ThugCharacter.h"
+#include "World/ThugShout.h"
 #include "World/ThugTreeBuilder.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -70,6 +75,71 @@ namespace HawkeyeEnemyTest
 	static AHawkeyeCharacter* SpawnKate(const FHawkeyeTestWorld& TestWorld, const FVector& Location)
 	{
 		return Cast<AHawkeyeCharacter>(TestWorld.SpawnActor(AHawkeyeCharacter::StaticClass(), Location, FRotator::ZeroRotator));
+	}
+
+	/** Kate under a player controller with a player state: what makes her the player to the thugs' hit rule. */
+	static AHawkeyeCharacter* SpawnPlayerKate(const FHawkeyeTestWorld& TestWorld, const FVector& Location)
+	{
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld, Location);
+		APlayerController* PC = Cast<APlayerController>(
+			TestWorld.SpawnActor(APlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator));
+		if (Kate && PC)
+		{
+			if (!PC->PlayerState)
+			{
+				PC->InitPlayerState();
+			}
+			PC->Possess(Kate);
+		}
+		return Kate;
+	}
+
+	/** A thug of a crew. */
+	static AThugAIController* SpawnCrew(const FHawkeyeTestWorld& TestWorld, const FVector& Location, EThugWeapon Weapon, FName Group,
+		AThugCharacter*& OutThug)
+	{
+		AThugAIController* Brain = SpawnThug(TestWorld, Location, Weapon, OutThug);
+		if (OutThug)
+		{
+			OutThug->AlertGroup = Group;
+		}
+		return Brain;
+	}
+
+	/** Lets time pass for the shouts the world holds (a headless test world does not tick them). */
+	static void Shout(const FHawkeyeTestWorld& TestWorld, float Seconds)
+	{
+		if (UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(TestWorld.Get()))
+		{
+			Shouts->Advance(Seconds);
+		}
+	}
+
+	static bool HasLine(UWorld* World, const FVector& A, const FVector& B, const TArray<const AActor*>& Ignore)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ShoutTestLine), false);
+		for (const AActor* Actor : Ignore)
+		{
+			Params.AddIgnoredActor(Actor);
+		}
+		return !World->LineTraceTestByChannel(A, B, ECC_Visibility, Params);
+	}
+
+	/**
+	 * Runs what world ticks would for perception: the noise events, then (a stimulus is delivered on the tick after the one
+	 * that made it, by the world's clock, which a test moves by hand) the stimuli they gave the listeners.
+	 */
+	static void TickPerception(const FHawkeyeTestWorld& TestWorld, float Seconds)
+	{
+		UWorld* World = TestWorld.Get();
+		if (UAIPerceptionSystem* Perception = UAIPerceptionSystem::GetCurrent(World))
+		{
+			for (int32 Step = 0; Step < 3; ++Step)
+			{
+				Perception->Tick(Seconds);
+				TestWorld.AdvanceClock(Seconds);
+			}
+		}
 	}
 }
 
@@ -725,36 +795,382 @@ bool FHawkeyeSquadAlert::RunTest(const FString& Parameters)
 {
 	using namespace HawkeyeEnemyTest;
 	FHawkeyeTestWorld TestWorld;
+	UWorld* World = TestWorld.Get();
 	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector(0.f, -800.f, 0.f));
 	AThugCharacter* Spotter = nullptr;
-	AThugAIController* SpotterBrain = SpawnThug(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, Spotter);
-	AThugCharacter* Near = nullptr;
-	AThugAIController* NearBrain = SpawnThug(TestWorld, FVector(1000.f, 0.f, 0.f), EThugWeapon::Fists, Near);
-	AThugCharacter* Far = nullptr;
-	AThugAIController* FarBrain = SpawnThug(TestWorld, FVector(-2000.f, 0.f, 0.f), EThugWeapon::Fists, Far);
-	AThugCharacter* Walled = nullptr;
-	AThugAIController* WalledBrain = SpawnThug(TestWorld, FVector(0.f, 1000.f, 0.f), EThugWeapon::Fists, Walled);
-	AHawkeyeTestBlocker* Wall = Cast<AHawkeyeTestBlocker>(
-		TestWorld.SpawnActor(AHawkeyeTestBlocker::StaticClass(), FVector(0.f, 500.f, 0.f), FRotator::ZeroRotator));
-	if (!Kate || !SpotterBrain || !NearBrain || !FarBrain || !WalledBrain || !Wall)
+	AThugAIController* SpotterBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, TEXT("hall"), Spotter);
+	AThugCharacter* Mate = nullptr;
+	AThugAIController* MateBrain = SpawnCrew(TestWorld, FVector(1000.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Mate);
+	// Low counters between them: they stop the eye (the visibility channel) and not the shout, which a person hears over them.
+	AHawkeyeTestBlocker* AcrossCounter = Cast<AHawkeyeTestBlocker>(
+		TestWorld.SpawnActor(AHawkeyeTestBlocker::StaticClass(), FVector(500.f, 0.f, 60.f), FRotator::ZeroRotator));
+	AHawkeyeTestBlocker* KateCounter = Cast<AHawkeyeTestBlocker>(
+		TestWorld.SpawnActor(AHawkeyeTestBlocker::StaticClass(), FVector(0.f, -400.f, 60.f), FRotator::ZeroRotator));
+	if (!Kate || !SpotterBrain || !MateBrain || !AcrossCounter || !KateCounter)
 	{
-		AddError(TEXT("Could not spawn the squad."));
+		AddError(TEXT("Could not spawn the crew."));
 		return false;
 	}
-	Wall->SetExtent(FVector(300.f, 20.f, 300.f));
+	AcrossCounter->SetExtent(FVector(20.f, 500.f, 60.f));
+	KateCounter->SetExtent(FVector(300.f, 20.f, 60.f));
+	const FVector Lift(0.f, 0.f, 60.f);
+	const FVector Over(0.f, 0.f, 300.f);
+	const TArray<const AActor*> Bodies = { Spotter, Mate, Kate };
+	TestFalse(TEXT("Premise: the spotter has no line to his mate"), HasLine(World, Spotter->GetActorLocation() + Lift, Mate->GetActorLocation() + Lift, Bodies));
+	TestFalse(TEXT("Premise: nor to Kate"), HasLine(World, Spotter->GetActorLocation() + Lift, Kate->GetActorLocation() + Lift, Bodies));
+	TestFalse(TEXT("Premise: his mate has none to Kate"), HasLine(World, Mate->GetActorLocation() + Lift, Kate->GetActorLocation() + Lift, Bodies));
+	TestTrue(TEXT("Control: above the counters the same pairs see each other"),
+		HasLine(World, Spotter->GetActorLocation() + Over, Mate->GetActorLocation() + Over, Bodies)
+		&& HasLine(World, Spotter->GetActorLocation() + Over, Kate->GetActorLocation() + Over, Bodies));
 
 	Alert(SpotterBrain, Kate);
 	TestEqual(TEXT("The spotter is alerted"), Spotter->GetAlertState(), EThugAlertState::Alerted);
-	TestEqual(TEXT("The alert goes out in 1.5 s"), SpotterBrain->GetSquadAlertRemaining(), 1.5f, 0.001f);
-	ThinkThug(SpotterBrain, 1.f);
-	TestEqual(TEXT("Nobody told after 1 s"), Near->GetAlertState(), EThugAlertState::Calm);
-	ThinkThug(SpotterBrain, 0.6f);
-	TestEqual(TEXT("After 1.5 s, the thug 10 m away with a line to him: suspicious"), Near->GetAlertState(),
+	TestEqual(TEXT("His shout goes out in 0.4 s"), SpotterBrain->GetShoutRemaining(), 0.4f, 0.001f);
+	TestTrue(TEXT("He has shouted, once"), SpotterBrain->HasShouted());
+	Shout(TestWorld, 0.3f);
+	TestEqual(TEXT("Nobody told after 0.3 s"), Mate->GetAlertState(), EThugAlertState::Calm);
+	Shout(TestWorld, 0.15f);
+	TestEqual(TEXT("After 0.4 s, the mate 10 m off with no line to anyone: alerted"), Mate->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("On Kate, the spotter's target"), MateBrain->GetTarget() == Kate);
+	TestTrue(TEXT("Heading for where the spotter had her"), MateBrain->GetLastStimulusLocation().Equals(Kate->GetActorLocation(), 1.f));
+	TestTrue(TEXT("Told, not alerted by his own senses"), MateBrain->WasAlertedByShout());
+	TestFalse(TEXT("So he does not shout"), MateBrain->HasShouted());
+	TestEqual(TEXT("At his rush speed"), Mate->GetCharacterMovement()->MaxWalkSpeed, MateBrain->RushSpeed);
+	ThinkThug(MateBrain, 0.f);
+	TestEqual(TEXT("He attacks"), MateBrain->GetMode(), EThugMode::Attack);
+	TestTrue(TEXT("The shout is spent"), SpotterBrain->GetShoutRemaining() < 0.f);
+	TestEqual(TEXT("One shout sent"), UHawkeyeShoutSubsystem::Get(World)->GetSentCount(), 1);
+
+	// With no sight of her he drops to suspicious after LoseTargetSeconds, and walks to where she was.
+	ThinkThug(MateBrain, MateBrain->LoseTargetSeconds + 0.1f);
+	TestEqual(TEXT("Never sees her: suspicious after LoseTargetSeconds"), Mate->GetAlertState(), EThugAlertState::Suspicious);
+	TestFalse(TEXT("That alert is over"), MateBrain->WasAlertedByShout());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutReach, "Hawkeye.Thug.ShoutReachesItsCrewWhoHearIt", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutReach::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector(0.f, -800.f, 0.f));
+	AThugCharacter* Spotter = nullptr;
+	AThugAIController* SpotterBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, TEXT("hall"), Spotter);
+	AThugCharacter* Told = nullptr;
+	AThugAIController* ToldBrain = SpawnCrew(TestWorld, FVector(1000.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Told);
+	AThugCharacter* Stranger = nullptr;
+	SpawnCrew(TestWorld, FVector(-600.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("dock"), Stranger);
+	AThugCharacter* Far = nullptr;
+	SpawnCrew(TestWorld, FVector(-1600.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Far);
+	AThugCharacter* Off = nullptr;
+	AThugAIController* OffBrain = SpawnCrew(TestWorld, FVector(300.f, 300.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Off);
+	AThugCharacter* Pacified = nullptr;
+	AThugAIController* PacifiedBrain = SpawnCrew(TestWorld, FVector(300.f, -300.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Pacified);
+	AThugCharacter* Down = nullptr;
+	SpawnCrew(TestWorld, FVector(-300.f, 300.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Down);
+	AThugCharacter* Dead = nullptr;
+	SpawnCrew(TestWorld, FVector(-300.f, -300.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Dead);
+	AThugCharacter* Already = nullptr;
+	AThugAIController* AlreadyBrain = SpawnCrew(TestWorld, FVector(600.f, 600.f, 0.f), EThugWeapon::Fists, TEXT("hall"), Already);
+	AThugCharacter* Bystander = nullptr;
+	SpawnCrew(TestWorld, FVector(0.f, 0.f, 3000.f), EThugWeapon::Fists, TEXT("hall"), Bystander);
+	if (!Kate || !SpotterBrain || !ToldBrain || !OffBrain || !PacifiedBrain || !AlreadyBrain || !Down || !Dead || !Stranger || !Far
+		|| !Bystander)
+	{
+		AddError(TEXT("Could not spawn the crews."));
+		return false;
+	}
+	OffBrain->SetThinkingEnabled(false);
+	PacifiedBrain->SetPacified(true);
+	Down->HitReaction(nullptr);
+	TestTrue(TEXT("Premise: he is staggered, out of the fight"), Down->IsIncapacitated());
+	Dead->GetHealthComponent()->ApplyDamage(9999.f, Kate);
+	// One who is already fighting someone else keeps his own target; his own shout is held back so it tells nobody first.
+	AActor* Other = TestWorld.SpawnActor(AHawkeyeTestBlocker::StaticClass(), FVector(900.f, 900.f, 0.f), FRotator::ZeroRotator);
+	AlreadyBrain->SquadAlertDelay = 100.f;
+	Alert(AlreadyBrain, Other);
+
+	Alert(SpotterBrain, Kate);
+	Shout(TestWorld, 0.5f);
+	TestEqual(TEXT("His crew within the radius, in the open: told"), Told->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("On Kate"), ToldBrain->GetTarget() == Kate);
+	TestEqual(TEXT("Another crew, as near: calm"), Stranger->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("His crew beyond 1500 cm: calm"), Far->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Thinking off: not told"), Off->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Pacified: not told"), Pacified->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Staggered: not told"), Down->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Dead: not told"), Dead->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Thirty metres up: out of range, not told"), Bystander->GetAlertState(), EThugAlertState::Calm);
+	TestTrue(TEXT("Already alerted on another: unchanged"), AlreadyBrain->GetTarget() == Other);
+	TestFalse(TEXT("And not marked as told"), AlreadyBrain->WasAlertedByShout());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutWalls, "Hawkeye.Thug.ShoutIsHeardNotSeen", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutWalls::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector(0.f, -800.f, 0.f));
+	AThugCharacter* Spotter = nullptr;
+	AThugAIController* SpotterBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, NAME_None, Spotter);
+	AThugCharacter* Behind = nullptr;
+	SpawnCrew(TestWorld, FVector(0.f, 1000.f, 0.f), EThugWeapon::Fists, NAME_None, Behind);
+	AThugCharacter* Open = nullptr;
+	SpawnCrew(TestWorld, FVector(1000.f, 0.f, 0.f), EThugWeapon::Fists, NAME_None, Open);
+	AHawkeyeTestBlocker* Wall = Cast<AHawkeyeTestBlocker>(
+		TestWorld.SpawnActor(AHawkeyeTestBlocker::StaticClass(), FVector(0.f, 500.f, 0.f), FRotator::ZeroRotator));
+	if (!Kate || !SpotterBrain || !Wall)
+	{
+		AddError(TEXT("Could not spawn the crew and the wall."));
+		return false;
+	}
+	// Floor to ceiling, as the interior hearing test's wall is: no line, no line overhead, no navmesh to go round by.
+	Wall->SetExtent(FVector(300.f, 10.f, 300.f));
+	Alert(SpotterBrain, Kate);
+	Shout(TestWorld, 0.5f);
+	TestEqual(TEXT("Through the wall, where the hearing rule stops a noise: not told"), Behind->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("In the open, the same distance: told"), Open->GetAlertState(), EThugAlertState::Alerted);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutOutlivesShouter, "Hawkeye.Thug.ShoutOutlivesTheShouter", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutOutlivesShouter::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector(0.f, -800.f, 0.f));
+	AThugCharacter* Killed = nullptr;
+	AThugAIController* KilledBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, TEXT("a"), Killed);
+	AThugCharacter* MateOfKilled = nullptr;
+	AThugAIController* MateOfKilledBrain = SpawnCrew(TestWorld, FVector(800.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("a"), MateOfKilled);
+	AThugCharacter* Dropped = nullptr;
+	AThugAIController* DroppedBrain = SpawnCrew(TestWorld, FVector(0.f, 3000.f, 0.f), EThugWeapon::Bat, TEXT("b"), Dropped);
+	AThugCharacter* MateOfDropped = nullptr;
+	AThugAIController* MateOfDroppedBrain = SpawnCrew(TestWorld, FVector(800.f, 3000.f, 0.f), EThugWeapon::Fists, TEXT("b"), MateOfDropped);
+	if (!Kate || !KilledBrain || !MateOfKilledBrain || !DroppedBrain || !MateOfDroppedBrain)
+	{
+		AddError(TEXT("Could not spawn the crews."));
+		return false;
+	}
+
+	Alert(KilledBrain, Kate);
+	Alert(DroppedBrain, Kate);
+	Shout(TestWorld, 0.2f);
+	// He dies inside the delay; the other loses his controller.
+	Killed->GetHealthComponent()->ApplyDamage(9999.f, Kate);
+	DroppedBrain->UnPossess();
+	TestFalse(TEXT("Premise: the killed shouter is gone from the fight"), Killed->GetHealthComponent()->IsAlive());
+	TestTrue(TEXT("Premise: the other has no pawn"), DroppedBrain->GetPawn() == nullptr);
+	TestEqual(TEXT("Nobody told yet"), MateOfKilled->GetAlertState(), EThugAlertState::Calm);
+	Shout(TestWorld, 0.3f);
+	TestEqual(TEXT("The dead man's shout is still sent"), MateOfKilled->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("With his target"), MateOfKilledBrain->GetTarget() == Kate);
+	TestEqual(TEXT("So is the unpossessed one's"), MateOfDropped->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("With his target"), MateOfDroppedBrain->GetTarget() == Kate);
+	TestEqual(TEXT("Nothing is left pending"), UHawkeyeShoutSubsystem::Get(TestWorld.Get())->GetPendingCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutNoChain, "Hawkeye.Thug.ToldThugDoesNotShout", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutNoChain::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(TestWorld.Get());
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld, FVector(0.f, -800.f, 0.f));
+	AThugCharacter* First = nullptr;
+	AThugAIController* FirstBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, NAME_None, First);
+	AThugCharacter* Second = nullptr;
+	AThugAIController* SecondBrain = SpawnCrew(TestWorld, FVector(1200.f, 0.f, 0.f), EThugWeapon::Fists, NAME_None, Second);
+	AThugCharacter* Third = nullptr;
+	SpawnCrew(TestWorld, FVector(2400.f, 0.f, 0.f), EThugWeapon::Fists, NAME_None, Third);
+	if (!Kate || !FirstBrain || !SecondBrain || !Shouts)
+	{
+		AddError(TEXT("Could not spawn the crew."));
+		return false;
+	}
+	Alert(FirstBrain, Kate);
+	Shout(TestWorld, 0.5f);
+	TestEqual(TEXT("The second is told"), Second->GetAlertState(), EThugAlertState::Alerted);
+	TestEqual(TEXT("The third is in range of the second but not of the first: calm"), Third->GetAlertState(), EThugAlertState::Calm);
+	Shout(TestWorld, 5.f);
+	TestEqual(TEXT("And stays calm: the second did not shout"), Third->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("One shout in all"), Shouts->GetSentCount(), 1);
+	TestEqual(TEXT("None waiting"), Shouts->GetPendingCount(), 0);
+
+	// Alerting again later, by his own senses, shouts again: the second loses her, then sees her.
+	ThinkThug(SecondBrain, SecondBrain->LoseTargetSeconds + 0.1f);
+	TestEqual(TEXT("Premise: he lost her"), Second->GetAlertState(), EThugAlertState::Suspicious);
+	Alert(SecondBrain, Kate);
+	TestTrue(TEXT("Alerted by his own senses this time: he shouts"), SecondBrain->HasShouted());
+	TestFalse(TEXT("Not marked as told"), SecondBrain->WasAlertedByShout());
+	Shout(TestWorld, 0.5f);
+	TestEqual(TEXT("His shout is heard by the third"), Third->GetAlertState(), EThugAlertState::Alerted);
+	TestEqual(TEXT("Two shouts in all"), Shouts->GetSentCount(), 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutOnHit, "Hawkeye.Thug.HitThugShoutsAtOnce", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutOnHit::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(TestWorld.Get());
+	AHawkeyeCharacter* Kate = SpawnPlayerKate(TestWorld, FVector(0.f, -800.f, 0.f));
+	AThugCharacter* Victim = nullptr;
+	AThugAIController* VictimBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, NAME_None, Victim);
+	AThugCharacter* Mate = nullptr;
+	AThugAIController* MateBrain = SpawnCrew(TestWorld, FVector(700.f, 0.f, 0.f), EThugWeapon::Fists, NAME_None, Mate);
+	AThugCharacter* Second = nullptr;
+	AThugAIController* SecondBrain = SpawnCrew(TestWorld, FVector(-700.f, 0.f, 0.f), EThugWeapon::Fists, NAME_None, Second);
+	AThugCharacter* Bully = nullptr;
+	SpawnCrew(TestWorld, FVector(0.f, 700.f, 0.f), EThugWeapon::Fists, TEXT("elsewhere"), Bully);
+	if (!Kate || !Kate->IsPlayerControlled() || !VictimBrain || !MateBrain || !SecondBrain || !Shouts)
+	{
+		AddError(TEXT("Could not spawn the crew and a player-controlled Kate."));
+		return false;
+	}
+
+	// Somebody who is not the player hits him: nothing.
+	Victim->GetHealthComponent()->ApplyDamage(5.f, Bully);
+	TestEqual(TEXT("A blow from another thug is no shout"), Shouts->GetSentCount(), 0);
+	TestEqual(TEXT("And no mate is told"), Mate->GetAlertState(), EThugAlertState::Calm);
+
+	// Calm, and she hits him: he is alerted on her and shouts with no delay.
+	Victim->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestEqual(TEXT("He is alerted"), Victim->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("On her"), VictimBrain->GetTarget() == Kate);
+	TestTrue(TEXT("He has shouted"), VictimBrain->HasShouted());
+	TestEqual(TEXT("At once: one shout sent with no time passed"), Shouts->GetSentCount(), 1);
+	TestEqual(TEXT("A mate is alerted"), Mate->GetAlertState(), EThugAlertState::Alerted);
+	TestTrue(TEXT("On her"), MateBrain->GetTarget() == Kate);
+	TestEqual(TEXT("So is the other"), Second->GetAlertState(), EThugAlertState::Alerted);
+	TestEqual(TEXT("Nothing pending"), Shouts->GetPendingCount(), 0);
+
+	// Again in the same alert: no second shout.
+	Victim->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestEqual(TEXT("A second hit in the same alert is not a second shout"), Shouts->GetSentCount(), 1);
+	TestEqual(TEXT("Nothing pending"), Shouts->GetPendingCount(), 0);
+
+	// Alerted by his own senses with the shout still waiting: a hit sends that one now, not another.
+	AThugCharacter* Sentry = nullptr;
+	AThugAIController* SentryBrain = SpawnCrew(TestWorld, FVector(0.f, 3000.f, 0.f), EThugWeapon::Bat, TEXT("post"), Sentry);
+	AThugCharacter* Pal = nullptr;
+	SpawnCrew(TestWorld, FVector(600.f, 3000.f, 0.f), EThugWeapon::Fists, TEXT("post"), Pal);
+	Alert(SentryBrain, Kate);
+	TestEqual(TEXT("Premise: his shout waits"), SentryBrain->GetShoutRemaining(), 0.4f, 0.001f);
+	TestEqual(TEXT("Premise: the pal is calm"), Pal->GetAlertState(), EThugAlertState::Calm);
+	Sentry->GetHealthComponent()->ApplyMeleeDamage(15.f, Kate, true);
+	TestEqual(TEXT("A hit sends the pending shout at once"), Pal->GetAlertState(), EThugAlertState::Alerted);
+	TestEqual(TEXT("It was the one shout"), Shouts->GetSentCount(), 2);
+	TestEqual(TEXT("Nothing pending"), Shouts->GetPendingCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeShoutSilentKills, "Hawkeye.Thug.StealthKillsTellNobody", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeShoutSilentKills::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	UHawkeyeShoutSubsystem* Shouts = UHawkeyeShoutSubsystem::Get(TestWorld.Get());
+	AHawkeyeCharacter* Kate = SpawnPlayerKate(TestWorld, FVector(-100.f, 0.f, 0.f));
+	AThugCharacter* Taken = nullptr;
+	AThugAIController* TakenBrain = SpawnCrew(TestWorld, FVector::ZeroVector, EThugWeapon::Bat, NAME_None, Taken);
+	AThugCharacter* Shot = nullptr;
+	AThugAIController* ShotBrain = SpawnCrew(TestWorld, FVector(0.f, 600.f, 0.f), EThugWeapon::Bat, NAME_None, Shot);
+	AThugCharacter* Mate = nullptr;
+	AThugAIController* MateBrain = SpawnCrew(TestWorld, FVector(700.f, 300.f, 0.f), EThugWeapon::Fists, NAME_None, Mate);
+	if (!Kate || !Kate->IsPlayerControlled() || !TakenBrain || !ShotBrain || !MateBrain || !Shouts)
+	{
+		AddError(TEXT("Could not spawn the crew and a player-controlled Kate."));
+		return false;
+	}
+	TestTrue(TEXT("Premise: he can be taken down"), ITakedownable::Execute_CanBeTakenDown(Taken, Kate));
+	ITakedownable::Execute_OnTakedown(Taken, Kate);
+	TestFalse(TEXT("Taken down: out"), Taken->GetHealthComponent()->IsAlive());
+	Shot->GetHealthComponent()->ApplyDamage(500.f, Kate);
+	TestFalse(TEXT("One arrow kills the other"), Shot->GetHealthComponent()->IsAlive());
+	Shout(TestWorld, 5.f);
+	TestEqual(TEXT("Nobody shouted"), Shouts->GetSentCount(), 0);
+	TestEqual(TEXT("Nothing pending"), Shouts->GetPendingCount(), 0);
+	TestEqual(TEXT("The mate is calm"), Mate->GetAlertState(), EThugAlertState::Calm);
+	TestEqual(TEXT("Neither was ever alerted"), Taken->GetAlertState(), EThugAlertState::Calm);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeStrikeNoise, "Hawkeye.Thug.LandedStrikeIsHeard", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeStrikeNoise::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	UWorld* World = TestWorld.Get();
+	// A bare test world has no AI system: without one MakeNoise reaches nobody, so this test gives it one before the thugs register.
+	World->CreateAISystem();
+	AHawkeyeCharacter* Kate = SpawnPlayerKate(TestWorld, FVector::ZeroVector);
+	AThugCharacter* Victim = nullptr;
+	AThugAIController* VictimBrain = SpawnCrew(TestWorld, FVector(100.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("victim"), Victim);
+	// Backs to the fight, one within hearing (1200 cm x 1.0) and one beyond.
+	AThugCharacter* Near = nullptr;
+	AThugAIController* NearBrain = SpawnCrew(TestWorld, FVector(700.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("bystanders"), Near);
+	AThugCharacter* Far = nullptr;
+	SpawnCrew(TestWorld, FVector(1800.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("bystanders"), Far);
+	if (!Kate || !Kate->IsPlayerControlled() || !VictimBrain || !NearBrain)
+	{
+		AddError(TEXT("Could not spawn Kate and the thugs."));
+		return false;
+	}
+	Near->SetActorRotation(FRotator::ZeroRotator);
+	Far->SetActorRotation(FRotator::ZeroRotator);
+	TestEqual(TEXT("A landed strike makes a noise of loudness 1"), Kate->GetStrikeNoiseLoudness(), 1.f);
+	TestTrue(TEXT("Below a gunshot, so a calm thug is made suspicious, not alerted"), Kate->GetStrikeNoiseLoudness() < NearBrain->GunshotLoudnessThreshold);
+	// Settle the world's perception (the thugs register as listeners) before the blow.
+	TickPerception(TestWorld, 0.1f);
+
+	TestTrue(TEXT("The light starts"), Kate->StartLightAttack());
+	Kate->AdvanceMeleeFlow(0.1f);
+	Kate->GetMeleeComponent()->AdvanceAttack(0.11f);
+	TestTrue(TEXT("Premise: it landed"), Victim->GetHealthComponent()->GetCurrentHealth() < 100.f);
+	TickPerception(TestWorld, 0.1f);
+	TestEqual(TEXT("The thug with his back to the fight, 7 m off, turns suspicious"), Near->GetAlertState(), EThugAlertState::Suspicious);
+	TestTrue(TEXT("Toward the blow"), FVector::Dist2D(NearBrain->GetLastStimulusLocation(), FVector(100.f, 0.f, 0.f)) < 150.f);
+	TestEqual(TEXT("The one 18 m off hears nothing"), Far->GetAlertState(), EThugAlertState::Calm);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeParryNoise, "Hawkeye.Thug.ParryIsHeard", HawkeyeEnemyTest::Flags)
+
+bool FHawkeyeParryNoise::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeEnemyTest;
+	FHawkeyeTestWorld TestWorld;
+	TestWorld.Get()->CreateAISystem();
+	AHawkeyeCharacter* Kate = SpawnPlayerKate(TestWorld, FVector::ZeroVector);
+	AThugCharacter* Swinger = nullptr;
+	AThugAIController* SwingerBrain = SpawnCrew(TestWorld, FVector(100.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("swinger"), Swinger);
+	AThugCharacter* Near = nullptr;
+	AThugAIController* NearBrain = SpawnCrew(TestWorld, FVector(700.f, 0.f, 0.f), EThugWeapon::Fists, TEXT("bystanders"), Near);
+	if (!Kate || !Kate->IsPlayerControlled() || !SwingerBrain || !NearBrain)
+	{
+		AddError(TEXT("Could not spawn Kate and the thugs."));
+		return false;
+	}
+	Swinger->SetActorRotation(FRotator(0.f, 180.f, 0.f));
+	Near->SetActorRotation(FRotator::ZeroRotator);
+	TickPerception(TestWorld, 0.1f);
+
+	TestTrue(TEXT("He winds up a swing"), Swinger->GetMeleeComponent()->StartAttack(Swinger->GetMeleeAttack()));
+	TestTrue(TEXT("She parries it"), Kate->TryParry());
+	TickPerception(TestWorld, 0.1f);
+	TestEqual(TEXT("A parry is the same noise: the thug 6 m off with his back to it turns suspicious"), Near->GetAlertState(),
 		EThugAlertState::Suspicious);
-	TestTrue(TEXT("Toward where the spotter had her"), NearBrain->GetLastStimulusLocation().Equals(Kate->GetActorLocation(), 1.f));
-	TestEqual(TEXT("20 m away: calm"), Far->GetAlertState(), EThugAlertState::Calm);
-	TestEqual(TEXT("Behind a wall: calm"), Walled->GetAlertState(), EThugAlertState::Calm);
-	TestTrue(TEXT("Told once"), SpotterBrain->GetSquadAlertRemaining() < 0.f);
 	return true;
 }
 
