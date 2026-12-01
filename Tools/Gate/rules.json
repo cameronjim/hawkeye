@@ -89,7 +89,7 @@
       "build": true,
       "tests": ["Hawkeye.Melee", "Hawkeye.Takedown", "Hawkeye.Dodge", "Hawkeye.Fight", "Hawkeye.Tokens", "Hawkeye.Bow", "Hawkeye.Arrow",
                 "Hawkeye.ReturnFlight", "Hawkeye.AimAssist", "Hawkeye.Weapon", "Hawkeye.CombatAnim", "Hawkeye.HitContact", "Hawkeye.HitStagger",
-                "Hawkeye.Health", "Hawkeye.Death", "Hawkeye.BossPhase"],
+                "Hawkeye.Health", "Hawkeye.Death", "Hawkeye.BossPhase", "Hawkeye.CombatDebug"],
       "laps": ["CrimeMugging", "ReindeerGames"]
     },
     {
