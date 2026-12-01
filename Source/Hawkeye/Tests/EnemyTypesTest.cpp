@@ -454,7 +454,10 @@ bool FHawkeyeGunnerCloseQuartersPressed::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A pressed gunner is not crowded"), Brain->Senses(EThugSense::Crowded));
 	TestTrue(TEXT("He is in close quarters"), Brain->Senses(EThugSense::CloseQuarters));
 	float Clock = 0.f;
-	const FCloseQuartersLog Log = StepGunner(TestWorld, Brain, Kate, Brain->PressedMemorySeconds, /*bUntilRetreat=*/false, Clock);
+	// While she presses him: the window ends a little before her hit is forgotten (PressedMemorySeconds), after which, his say
+	// had, he may back away. (The window was the whole memory when a stagger lasted 0.5 s and the whip could not end inside it;
+	// at 0.35 s it can, and the very last step is past the memory.)
+	const FCloseQuartersLog Log = StepGunner(TestWorld, Brain, Kate, Brain->PressedMemorySeconds - 0.15f, /*bUntilRetreat=*/false, Clock);
 	AddInfo(FString::Printf(TEXT("Leaves: %s; whip landed %.2f s, ended %.2f s after her hit."), *Describe(Log.Leaves),
 		Log.WhipLandedAt, Log.WhipEndedAt));
 	TestTrue(TEXT("He fights in CloseQuarters"), Log.Leaves.Contains(HawkeyeThugStates::CloseQuarters));
