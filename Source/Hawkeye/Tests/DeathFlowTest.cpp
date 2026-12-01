@@ -195,6 +195,9 @@ bool FHawkeyeDeathThugsStandOff::RunTest(const FString& Parameters)
 		return false;
 	}
 	UHealthComponent* Health = Kate->GetHealthComponent();
+	// Facing her: since 2026-12-01 a thug turns at a rate and winds up only once square to her ("Staying in the fight"),
+	// so one with his back to her would not have swung in this first think.
+	Brawler->SetActorRotation(FRotator(0.f, 180.f, 0.f));
 	Alert(Fists, Kate);
 	Alert(Gunner, Kate);
 	ThinkThug(Fists, 0.25f);
