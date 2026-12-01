@@ -4,9 +4,11 @@
 #include "Combat/FinisherComponent.h"
 #include "Combat/HealthComponent.h"
 #include "Combat/MeleeComponent.h"
+#include "Combat/MeleeRules.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
+#include "Partner/HawkeyePartnerController.h"
 #include "Player/HawkeyeCharacter.h"
 #include "Tests/HawkeyeTestUtils.h"
 #include "World/ThugCharacter.h"
@@ -288,6 +290,199 @@ bool FHawkeyeMeleeNoHitOnDownedChainLight::RunTest(const FString& Parameters)
 	Melee->AdvanceAttack(2.f);
 	TestEqual(TEXT("The chain's light does not hurt him on the floor"), Health->GetCurrentHealth(), Before);
 	TestEqual(TEXT("Not forgiven"), Melee->GetForgivenHitCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeMeleePickSkipsDowned, "Hawkeye.Melee.PickSkipsDowned",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+/** The assist's pick and the soft lock never choose a thug on the floor or getting up; a standing one behind him is chosen. */
+bool FHawkeyeMeleePickSkipsDowned::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeDownedStrikeTest;
+	for (const EDown Down : { EDown::Clip, EDown::Ragdoll, EDown::GettingUp })
+	{
+		FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		AThugCharacter* Downed = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+		if (!Kate || !Downed || !PutDown(*Downed, *Kate, Down))
+		{
+			AddWarning(FString::Printf(TEXT("Skipped (no mannequin): %s"), DownName(Down)));
+			continue;
+		}
+		TestNull(FString::Printf(TEXT("Only him near, %s: nobody is picked"), DownName(Down)), Kate->FindMeleeAssistTarget());
+		TestNull(FString::Printf(TEXT("Only him near, %s: no soft lock"), DownName(Down)), Kate->FindSoftLockTarget());
+		TestTrue(TEXT("Unless the strike says it may hit one"), Kate->FindMeleeAssistTarget(true) == Downed);
+
+		AThugCharacter* Standing = SpawnThug(TestWorld, FVector(300.f, 0.f, 0.f));
+		TestTrue(FString::Printf(TEXT("A standing thug behind him, %s: he is the pick, though further"), DownName(Down)),
+			Kate->FindMeleeAssistTarget() == Standing);
+		TestTrue(TEXT("And the soft lock"), Kate->FindSoftLockTarget() == Standing);
+
+		// Her light goes at the standing thug (the strike wins); the one on the floor is untouched.
+		UHealthComponent* DownedHealth = Downed->GetHealthComponent();
+		TestTrue(TEXT("The light starts"), Kate->StartLightAttack());
+		TestTrue(TEXT("Aimed at the standing one"), Kate->GetMeleeComponent()->GetSwingTarget() == Standing);
+		TestFalse(TEXT("It is not the finisher"), Kate->IsPerformingFinisher());
+		Kate->GetMeleeComponent()->AdvanceAttack(2.f);
+		TestEqual(TEXT("He on the floor is untouched"), DownedHealth->GetCurrentHealth(), 500.f);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeMeleeLightOnDownedIsFinisher, "Hawkeye.Melee.LightOnDownedThugIsTheFinisher",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+/** A light or heavy press with only a thug the finisher is open on in reach is the finisher, as F is. */
+bool FHawkeyeMeleeLightOnDownedIsFinisher::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeDownedStrikeTest;
+	for (const bool bHeavy : { false, true })
+	{
+		FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		AThugCharacter* Downed = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+		if (!Kate || !Downed || !PutDown(*Downed, *Kate, EDown::Clip))
+		{
+			AddError(TEXT("Failed to spawn Kate and a thug."));
+			return false;
+		}
+		const TCHAR* Press = bHeavy ? TEXT("heavy") : TEXT("light");
+		TestTrue(*FString::Printf(TEXT("A %s on the thug on the floor starts"), Press), bHeavy ? Kate->StartHeavyAttack() : Kate->StartLightAttack());
+		TestTrue(*FString::Printf(TEXT("The %s press is the finisher"), Press), Kate->IsPerformingFinisher());
+		TestFalse(TEXT("No strike winds up"), Kate->GetMeleeComponent()->IsAttacking());
+		TestEqual(TEXT("It is the one finisher"), Kate->GetFinisherComponent()->GetFinisherCount(), 1);
+		Kate->GetFinisherComponent()->AdvanceFinisher(2.f);
+		TestFalse(TEXT("And it takes him"), Downed->GetHealthComponent()->IsAlive());
+	}
+
+	// Getting up the finisher is not open: the press is a strike that finds nobody.
+	{
+		FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		AThugCharacter* Rising = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+		if (!Kate || !Rising)
+		{
+			AddError(TEXT("Failed to spawn Kate and a thug."));
+			return false;
+		}
+		Rising->BeginGetUpForTest(1.6f);
+		TestTrue(TEXT("A light at a thug getting up starts"), Kate->StartLightAttack());
+		TestFalse(TEXT("It is not a finisher"), Kate->IsPerformingFinisher());
+		TestNull(TEXT("And has nobody to aim at"), Kate->GetMeleeComponent()->GetSwingTarget());
+		Kate->GetMeleeComponent()->AdvanceAttack(2.f);
+		TestEqual(TEXT("He is untouched"), Rising->GetHealthComponent()->GetCurrentHealth(), 500.f);
+	}
+
+	// The key itself is as it was.
+	{
+		FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		AThugCharacter* Downed = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+		if (!Kate || !Downed || !PutDown(*Downed, *Kate, EDown::Clip))
+		{
+			AddError(TEXT("Failed to spawn Kate and a thug."));
+			return false;
+		}
+		TestTrue(TEXT("F takes him"), Kate->TryFinisher());
+		TestTrue(TEXT("The finisher runs"), Kate->IsPerformingFinisher());
+	}
+
+	// A parry-staggered thug who stands is a valid pick: the strike wins, as before.
+	{
+		FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		AThugCharacter* Staggered = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+		if (!Kate || !Staggered)
+		{
+			AddError(TEXT("Failed to spawn Kate and a thug."));
+			return false;
+		}
+		Staggered->Parried(Kate, 1.5f);
+		TestTrue(TEXT("A light at a parried thug starts"), Kate->StartLightAttack());
+		TestFalse(TEXT("A strike, not the finisher"), Kate->IsPerformingFinisher());
+		TestTrue(TEXT("At him"), Kate->GetMeleeComponent()->GetSwingTarget() == Staggered);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeMeleeMayStrikeDowned, "Hawkeye.Melee.MayStrikeDownedFlagAndRules",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+/** Only a move that says so may hurt a downed thug; nobody else's strike is bound by the rule; the partner is bound like Kate. */
+bool FHawkeyeMeleeMayStrikeDowned::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeDownedStrikeTest;
+	TestFalse(TEXT("No attack may by default"), FHawkeyeMeleeAttack().bMayStrikeDowned);
+	TestTrue(TEXT("A null target is not hurt-proof"), UHawkeyeMeleeRules::CanStrikeHurt(true, nullptr, false));
+
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+	AThugCharacter* Downed = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+	AThugCharacter* Standing = SpawnThug(TestWorld, FVector(1000.f, 0.f, 0.f));
+	if (!Kate || !Downed || !Standing || !PutDown(*Downed, *Kate, EDown::Clip))
+	{
+		AddError(TEXT("Failed to spawn Kate and the thugs."));
+		return false;
+	}
+	TestFalse(TEXT("Kate's strike cannot hurt him"), UHawkeyeMeleeRules::CanStrikeHurt(true, Downed, false));
+	TestTrue(TEXT("Unless it may"), UHawkeyeMeleeRules::CanStrikeHurt(true, Downed, true));
+	TestTrue(TEXT("A thug's own strike is unchanged"), UHawkeyeMeleeRules::CanStrikeHurt(false, Downed, false));
+	TestTrue(TEXT("A standing thug is hurt as ever"), UHawkeyeMeleeRules::CanStrikeHurt(true, Standing, false));
+	TestTrue(TEXT("Kate herself is hurt as ever"), UHawkeyeMeleeRules::CanStrikeHurt(false, Kate, false));
+	TestTrue(TEXT("A thug getting up is down for it"), [&]()
+	{
+		Standing->BeginGetUpForTest(1.6f);
+		return UHawkeyeMeleeRules::IsDownedForStrike(Standing);
+	}());
+
+	// A swing whose attack may strike a downed thug lands on him, as every swing did before.
+	FHawkeyeMeleeAttack Ground = Kate->GetComboAttack(0);
+	Ground.bMayStrikeDowned = true;
+	UMeleeComponent* Melee = Kate->GetMeleeComponent();
+	Melee->SetNextAttackDirection(FVector::ForwardVector);
+	Melee->SetNextAttackTarget(Downed);
+	TestTrue(TEXT("The ground strike starts"), Melee->StartAttack(Ground));
+	TestTrue(TEXT("Aimed at him"), Melee->GetSwingTarget() == Downed);
+	Melee->AdvanceAttack(2.f);
+	TestTrue(TEXT("It lands on him"), Downed->GetHealthComponent()->GetCurrentHealth() < 500.f);
+
+	// A thug's own swing is not bound: a thug striking another thug's downed body is not asked.
+	AThugCharacter* Striker = SpawnThug(TestWorld, FVector(0.f, 500.f, 0.f));
+	TestTrue(TEXT("A thug's melee is not bound by the rule"), Striker && Striker->GetMeleeComponent()->CanHurtInPosture(Downed, false));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeMeleePartnerBoundNoFinisher, "Hawkeye.Melee.PartnerStrikesBoundNoFinisherPress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+/** Clint as the partner runs the same strike code: he misses a downed thug too, and his press is never a finisher. */
+bool FHawkeyeMeleePartnerBoundNoFinisher::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeDownedStrikeTest;
+	FHawkeyeTestWorld TestWorld;
+	AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+	AHawkeyeCharacter* Clint = SpawnKate(TestWorld);
+	AThugCharacter* Downed = SpawnThug(TestWorld, FVector(100.f, 0.f, 0.f));
+	if (!Kate || !Clint || !Downed)
+	{
+		AddError(TEXT("Failed to spawn Kate, Clint and a thug."));
+		return false;
+	}
+	AHawkeyePartnerController* Brain = Cast<AHawkeyePartnerController>(
+		TestWorld.SpawnActor(AHawkeyePartnerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator));
+	if (!Brain)
+	{
+		AddError(TEXT("Failed to spawn the partner's controller."));
+		return false;
+	}
+	Brain->Possess(Clint);
+	Brain->SetLeader(Kate);
+	Downed->KnockdownFor(Kate, 5.f);
+	Clint->StartLightAttack();
+	TestFalse(TEXT("His press is not a finisher"), Clint->IsPerformingFinisher());
+	Clint->GetMeleeComponent()->AdvanceAttack(2.f);
+	TestEqual(TEXT("His light does not hurt a thug on the floor"), Downed->GetHealthComponent()->GetCurrentHealth(), 500.f);
 	return true;
 }
 
