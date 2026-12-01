@@ -1592,8 +1592,10 @@ estimate for the owner to set in `DA_ThugProfile_*`.
   fallback ("The fallback rule", animation.md). The role is listed in `ROLES` and `ROLE_DEFAULTS` so a clip named for it is
   picked up.
 - **The overlay.** `BuildThugLines` says `DAZED 0.62s` for a dazed thug and `daze lockout 0.21s` in the breath.
-- Tests: `Hawkeye.Daze.*` (`ThugTreeTest.cpp`), `Hawkeye.CombatDebug.DazedThug`. Changed on purpose: see the commit that
-  added them (the stagger's length is the one existing number that moved).
+- Measured (2026-12-01, the lap bot): CrimeAmbush's fight lasted 9.8 to 10.1 s and cost 1 or 2 hits with 2 parries (10.1 s and 1
+  hit before the daze); the Campaign lap's fight 13.3 s and 4 hits (15.9 s and 5 before). The pressure floor held.
+- Tests: `Hawkeye.Daze.*` and `Hawkeye.ThugTree.Compiles` (the tree's shape now has `Dazed`) in `ThugTreeTest.cpp`,
+  `Hawkeye.CombatDebug.DazedThug`; the daze tests use a Kate under a player controller (the rule's "player").
 
 ## Thug variety and squad alert (built 2026-09-26)
 - Thugs run `ST_Thug`, a headless-built StateTree with states Stunned, (Dazed, 2026-12-01) Reposition, Cover,
