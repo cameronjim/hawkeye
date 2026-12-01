@@ -175,6 +175,10 @@ Rules: `gameplay-semantics.md`, "Flashback".
   `ECombatAnimRole`), `UHawkeyeCombatMontageBuilder` and `CombatAnimPlayback` (the headless
   import pipeline and the playback helpers). An empty slot means the procedural fallback.
   Pipeline: `animation.md`.
+- The combat overlay (`CombatDebug.h`, pure; `UCombatDebugSubsystem`, a world subsystem that draws through the engine's
+  `UDebugDrawService`): `hawkeye.DebugCombat` shows what the player is doing, her last presses and why any was refused,
+  her montage's windows, her target, and at level 2 every thug near her. `AHawkeyeCharacter` notes each press into an
+  `FCombatInputHistory`. It reads; it changes nothing. Rules: "Combat overlay".
 - Combat readability and aim assist: `CombatReadability.h` (target marker, fight camera,
   telegraph look), `UHawkeyeAimAssist` (the bow's cone, magnetism, snap and bend). Rules:
   "Combat readability", "Bow aim assist".
@@ -290,7 +294,9 @@ Thug                    children tried in order: [condition]  -> transition
 └─ Patrol
 ```
 - Debugging: `hawkeye.DebugThugs 1` draws each thug's active path over his head (`Thug > Attack > Melee >
-  HoldRing`); `hawkeye.DebugTokens 1` adds the token ring. For why a transition fired, open ST_Thug in the
+  HoldRing`); `hawkeye.DebugTokens 1` adds the token lines; `hawkeye.DebugCombat 2` lists every thug near the player
+  with his path, token and wind-up (`UCombatDebugSubsystem`, "Combat overlay" in `gameplay-semantics.md`). For why a
+  transition fired, open ST_Thug in the
   editor and use the StateTree debugger (in 5.8 it records through the Rewind Debugger; Ctrl+Shift+R starts a
   recording before PIE): pick the thug by his controller's name, step state changes with
   Ctrl+arrows, and read each condition's result and each task's status per frame. Breakpoints go on a state's

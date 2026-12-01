@@ -2141,6 +2141,35 @@ component, Kate's `MeleeAssistRange` / `MeleeAssistAngleDegrees` / `MeleeAssistN
 - Not changed: the light starts on the button's release (a 0.4 s hold is the heavy), so a tap's own length comes before the
   swing; the audit leaves that to Cameron.
 
+## Combat overlay (built 2026-11-30, phase C1 of docs/research/PLAN_COMBAT.md)
+
+A read-only view of a fight, so a bad exchange can explain itself. It changes no rule.
+
+- `hawkeye.DebugCombat 1`: a panel on the left of the screen about the player. Line 1, what she is doing: the melee
+  phase, attack and seconds left, the hit and combo windows when open, the dodge and its invulnerable time or its
+  cooldown, a stagger, the draw fraction, a hit-stop, downed, a scripted lock, the world's time dilation when it is not
+  1. Line 2, the montage on her body: its name, position and length, and a bar of its time with `H` over the hit
+  window, `C` over the combo window and `|` at the playhead (the windows are the montage's `ANS_HitWindow` and
+  `ANS_ComboWindow`). Line 3, who a strike would go for now (`FindMeleeAssistTarget`), how far, standing, DOWNED or
+  getting up, and the count of forgiven hits, with "FORGIVEN n s ago" for 2 s after one. Line 4, the chain: next
+  step, combo count, chain open or closed, a buffered light, the parry buffer. Then her last 8 presses, newest first.
+- A press is noted where it is handled: a strike in `StartMelee` and `StartLightAttack` (started, buffered or
+  refused), a dodge in `TryDodge`, a finisher in `TryFinisher`, a draw in `Input_FirePressed`, a parry when it
+  succeeds (it is tried on every light press, so its refusals are not presses of their own). A refused press carries
+  the first rule of its guard that held, from `AHawkeyeCharacter::FindCombatRefusal`: own windup, own hit window, own
+  recovery, quiver wheel open, sprinting, already dodging, dodge cooldown, scripted lock, takedown, finisher, melee
+  attacking, zipping, traversing, dodging, staggered, drawing the bow, landing roll, downed, dead; also no direction,
+  in the air, no open target. Refusals are logged at Verbose.
+- `hawkeye.DebugCombat 2` adds the thugs: the token budgets on her (out of the group budget, waiting, cooling), then
+  each living thug within 15 m, nearest first: name, weapon, distance, health, alert state, his active ST_Thug path,
+  his token ("TOKEN", "waits #n", "cooling n s", "no ask"), his target when it is not her, his wind-up as a percentage
+  with the seconds to the hit, and DOWN, getting up or STAGGERED.
+- `hawkeye.SpawnDuel [fists|bat|pistol|heavy] [count]` stands that many thugs (1 to 8, default one with fists) in a
+  row 4 m in front of the player, facing and alerted to her, not saved. The classes are the cvars
+  `hawkeye.DuelThugClass` and `hawkeye.DuelHeavyClass`.
+- The wording is `HawkeyeCombatDebug` (pure), the lines are `UCombatDebugSubsystem::BuildPlayerLines` and
+  `BuildThugLines`; tests: `Hawkeye.CombatDebug.*`.
+
 ## Attack tokens (built 2026-11-10; group pressure pass the same day)
 Rules in `Source/Hawkeye/Combat/CombatTokenRules.h` (pure, tested by `Hawkeye.Tokens.*`); the state is
 `UCombatTokenSubsystem`, one per world. Before tokens every thug swung and fired on his own clock, so four of them
@@ -2200,9 +2229,11 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
   (testing.md, "Fight pressure").
 - Unchanged: the back-off after two swings, the cooldowns, the stand-off round a downed player (the
   same ring walk, 450 cm, orbiting), difficulty damage, squad alerts.
-- `hawkeye.DebugTokens 1` draws a red line from each holder to his target and a grey one from each
-  waiter, with his place in the queue over his head, and logs every grant and return at Log (Verbose
-  otherwise).
+- `hawkeye.DebugTokens 1` draws, every frame, a line from each alerted thug within 15 m to the player: red for a
+  holder, grey for one in line or in his cooldown, dark for one not asking at all (staggered, backing off), with
+  "TOKEN", "waits #n", "cooling 0.8s" or "no ask" over his head, and logs every grant and return at Log (Verbose
+  otherwise). Since 2026-11-30 `UCombatDebugSubsystem` draws it from `GetBudgetView`; before, a thug was drawn only
+  on the frames he asked, so a thug who had left the line vanished from the view.
 - Measured (standalone, Normal, 2026-11-10, seconds / hits taken, main just before then after): roof 4.4 / 0
   then 4.3 / 0; archer duel 8.9 / 0 then 8.0 / 0; street 16.6 / 0 then 16.7 / 0 (0 untelegraphed); mugging
   8.0 / 0 then 8.1 to 13.6 / 0 over three runs; ambush 14.6 / 2 then 12.4 to 16.1 / 0 to 2; the loud interior
