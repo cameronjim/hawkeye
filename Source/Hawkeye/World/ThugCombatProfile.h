@@ -130,6 +130,9 @@ struct HAWKEYE_API FThugCombatTuning
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fight", meta = (ClampMin = "0.0"))
 	float CombatTurnRateDegreesPerSecond = 0.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fight", meta = (ClampMin = "0.0"))
+	float BackPedalSpeed = 0.f;
+
 	// --- Noticing and telling the others (AThugAIController) ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Alert", meta = (ClampMin = "0.0"))
