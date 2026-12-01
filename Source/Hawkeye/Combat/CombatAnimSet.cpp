@@ -60,6 +60,7 @@ const TSoftObjectPtr<UAnimMontage>* UCombatAnimSet::FindSlot(ECombatAnimRole Rol
 	case ECombatAnimRole::LedgeFallLoop: return &LedgeFallLoop;
 	case ECombatAnimRole::LedgeFallBrace: return &LedgeFallBrace;
 	case ECombatAnimRole::LedgeVaultCrouch: return &LedgeVaultCrouch;
+	case ECombatAnimRole::Dazed: return &Dazed;
 	default: return nullptr;
 	}
 }

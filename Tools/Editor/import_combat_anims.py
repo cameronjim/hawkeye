@@ -120,6 +120,8 @@ ROLE_DEFAULTS = {
     "LedgeClimbUp": {"slot": "DefaultSlot", "blend_in": 0.1, "blend_out": 0.2, "root_motion": False},
     "LedgeVaultPlant": {"slot": "DefaultSlot", "blend_in": 0.08, "blend_out": 0.15, "root_motion": False},
     "LedgeVaultCrouch": {"slot": "DefaultSlot", "blend_in": 0.08, "blend_out": 0.15, "root_motion": False},
+    # A thug's daze: in place, loops for as long as the daze lasts (AThugCharacter::UpdateDazeClip).
+    "Dazed": {"slot": "DefaultSlot", "loop": True, "blend_in": 0.1, "blend_out": 0.15, "root_motion": False},
 }
 
 # Single-frame aim poses (BowAimOffset_CC, _CU, ...): retargeted, then made mesh-space additive and laid

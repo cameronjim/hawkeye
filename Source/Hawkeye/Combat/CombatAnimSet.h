@@ -97,11 +97,17 @@ enum class ECombatAnimRole : uint8
 	/** The last 0.2 s of that fall: the knees up and forward, the arms ready. Held until the landing's clip. */
 	LedgeFallBrace,
 	/** The same vault landing in a crouch (a slow entry). */
-	LedgeVaultCrouch
+	LedgeVaultCrouch,
+	/**
+	 * A thug's daze (gameplay-semantics.md, "The daze"): should loop, in place, full body (guard dropped, head rolling, one
+	 * unsteady foot). Plays for the length of the daze; with none in the set he stands facing his attacker. Appended: assets
+	 * store the value.
+	 */
+	Dazed
 };
 
 /** The last role: loops over every slot run to here. */
-constexpr ECombatAnimRole LastCombatAnimRole = ECombatAnimRole::LedgeVaultCrouch;
+constexpr ECombatAnimRole LastCombatAnimRole = ECombatAnimRole::Dazed;
 
 /**
  * More clips for one role, after the role's own slot: the slot is variant 0, these are 1, 2, ...
@@ -412,6 +418,10 @@ public:
 	/** The vault landing in a crouch (a slow entry). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat Anim|Ledge")
 	TSoftObjectPtr<UAnimMontage> LedgeVaultCrouch;
+
+	/** A thug's daze: should loop, in place, full body. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat Anim|Hit")
+	TSoftObjectPtr<UAnimMontage> Dazed;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat Anim|Finisher")
 	TSoftObjectPtr<UAnimMontage> FinisherAttacker;
