@@ -419,7 +419,7 @@ void AThugCharacter::Tick(float DeltaSeconds)
 	UpdateTelegraphGlint();
 	UpdateShieldPose();
 
-	StaggerRemaining = FMath::Max(0.f, StaggerRemaining - DeltaSeconds);
+	UpdateStagger(DeltaSeconds);
 	UpdateFinisherOpening(DeltaSeconds);
 	UpdateHitLean(DeltaSeconds);
 	UpdateKnockdown(DeltaSeconds);
@@ -920,6 +920,23 @@ void AThugCharacter::UpdateTelegraphGlint()
 	}
 }
 
+namespace
+{
+	/** The pawn a blow came from: a controller's pawn, the pawn itself, or a projectile's instigator. */
+	const APawn* ResolveBlowPawn(const AActor* By)
+	{
+		if (const AController* ByController = Cast<AController>(By))
+		{
+			return ByController->GetPawn();
+		}
+		if (const APawn* ByPawn = Cast<APawn>(By))
+		{
+			return ByPawn;
+		}
+		return By ? By->GetInstigator() : nullptr;
+	}
+}
+
 void AThugCharacter::HandleStaggered(UHealthComponent* /*Health*/, AActor* DamageInstigator)
 {
 	// A blow from his target is how he knows she is on him (gameplay-semantics.md, "Staying in the fight").
@@ -927,15 +944,144 @@ void AThugCharacter::HandleStaggered(UHealthComponent* /*Health*/, AActor* Damag
 	{
 		Brain->NotifyHitBy(DamageInstigator);
 	}
+	// Counted before the reaction: whether this stagger is one the player caused, and whether it is enough to daze him.
+	const bool bDazes = RegistersDazingHit(DamageInstigator);
 	// Arrows and light strikes that get round the shield still hurt the heavy, but he does not flinch:
-	// only a heavy strike (Knockdown), the bola and the blast move him.
+	// only a heavy strike (Knockdown), the bola and the blast move him. Enough of them daze him, with no flinch.
 	if (IsHeavy())
 	{
 		UE_LOG(LogHawkeye, Verbose, TEXT("%s: shrugs off the stagger from %s."), *GetName(), *GetNameSafe(DamageInstigator));
 		AlertTo(DamageInstigator);
+		if (bDazes)
+		{
+			BeginDaze();
+		}
 		return;
 	}
 	HitReaction(DamageInstigator);
+	// A hit during a get-up does not stagger him (HitReaction absorbed it) and so does not daze him either.
+	if (bDazes && !bGettingUp && !bLimp)
+	{
+		if (StaggerRemaining > 0.f)
+		{
+			bDazePending = true;
+		}
+		else
+		{
+			BeginDaze();
+		}
+	}
+}
+
+bool AThugCharacter::RegistersDazingHit(AActor* By)
+{
+	const APawn* Blow = ResolveBlowPawn(By);
+	const AThugAIController* Brain = Cast<AThugAIController>(GetController());
+	const UWorld* World = GetWorld();
+	if (!Blow || Blow == this || !Blow->IsPlayerControlled() || !Brain || !Brain->IsThinkingEnabled() || !World || bLimp
+		|| bKnockedDown || bGettingUp || !HealthComponent || !HealthComponent->IsAlive())
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	PlayerStaggerTimes.RemoveAll([Now, this](double Time) { return Now - Time > DazeGuardSeconds; });
+	PlayerStaggerTimes.Add(Now);
+	return !IsDazed() && Now - LastDazeStartSeconds >= DazeGuardSeconds
+		&& PlayerStaggerTimes.Num() >= FMath::Max(DazeHitsNeeded, 1);
+}
+
+void AThugCharacter::BeginDaze()
+{
+	const UWorld* World = GetWorld();
+	if (IsDazed() || DazeSeconds <= 0.f || bLimp || !World)
+	{
+		bDazePending = false;
+		return;
+	}
+	bDazePending = false;
+	DazeRemaining = DazeSeconds;
+	DazeLockoutRemaining = 0.f;
+	LastDazeStartSeconds = World->GetTimeSeconds();
+	PlayerStaggerTimes.Reset();
+	// A swing, whip, burst or draw under way is broken and his token goes back; he stands where he is.
+	if (MeleeComponent)
+	{
+		MeleeComponent->CancelAttack();
+	}
+	if (AThugAIController* Brain = Cast<AThugAIController>(GetController()))
+	{
+		Brain->NotifyStaggered(nullptr);
+		Brain->StandDown(TEXT("dazed"));
+		Brain->StopMovement();
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: dazed for %.2f s."), *GetName(), DazeSeconds);
+	UpdateDazeClip();
+}
+
+void AThugCharacter::EndDaze()
+{
+	bDazePending = false;
+	if (DazeRemaining > 0.f)
+	{
+		UE_LOG(LogHawkeye, Log, TEXT("%s: daze ends early."), *GetName());
+	}
+	DazeRemaining = 0.f;
+	DazeLockoutRemaining = 0.f;
+	StopDazeClip();
+}
+
+void AThugCharacter::UpdateStagger(float DeltaSeconds)
+{
+	const float Step = FMath::Max(DeltaSeconds, 0.f);
+	const bool bWasDazed = IsDazed();
+	StaggerRemaining = FMath::Max(0.f, StaggerRemaining - Step);
+	if (bWasDazed)
+	{
+		// The daze runs on through a flinch a hit gives him: a hit neither restarts nor extends it.
+		DazeRemaining = FMath::Max(0.f, DazeRemaining - Step);
+		if (DazeRemaining <= 0.f)
+		{
+			DazeLockoutRemaining = PostDazeLockoutSeconds;
+			StopDazeClip();
+			UE_LOG(LogHawkeye, Log, TEXT("%s: daze over, %.2f s before he may attack."), *GetName(), PostDazeLockoutSeconds);
+		}
+	}
+	else
+	{
+		DazeLockoutRemaining = FMath::Max(0.f, DazeLockoutRemaining - Step);
+	}
+	if (bDazePending && StaggerRemaining <= 0.f)
+	{
+		BeginDaze();
+	}
+	UpdateDazeClip();
+}
+
+void AThugCharacter::UpdateDazeClip()
+{
+	if (!IsDazed() || IsStaggered() || bKnockedDown || bGettingUp || bLimp || !CombatAnimSet)
+	{
+		return;
+	}
+	if (DazeMontage && HawkeyeCombatAnim::IsPlaying(DazeInstance.Get(), DazeMontage))
+	{
+		return;
+	}
+	// A flinch's clip cut it: play it again for what is left of the daze.
+	UAnimMontage* Montage = UCombatAnimSet::Resolve(CombatAnimSet, ECombatAnimRole::Dazed);
+	UAnimInstance* Instance = Montage ? HawkeyeCombatAnim::Play(GetMesh(), Montage) : nullptr;
+	DazeMontage = Instance ? Montage : nullptr;
+	DazeInstance = Instance;
+}
+
+void AThugCharacter::StopDazeClip()
+{
+	if (DazeMontage)
+	{
+		HawkeyeCombatAnim::Stop(DazeInstance.Get(), DazeMontage, 0.15f);
+	}
+	DazeMontage = nullptr;
+	DazeInstance = nullptr;
 }
 
 void AThugCharacter::AlertTo(AActor* By)
@@ -1080,6 +1226,8 @@ void AThugCharacter::KnockdownFor(AActor* By, float Seconds, float LaunchSpeed)
 	bKnockedDown = true;
 	KnockdownRemaining = FMath::Max(Seconds, 0.f);
 	StaggerRemaining = 0.f;
+	// Down, he is no longer dazed (no breath after it either): the floor is his hold now.
+	EndDaze();
 	if (MeleeComponent)
 	{
 		MeleeComponent->CancelAttack();
@@ -1947,6 +2095,7 @@ void AThugCharacter::GoLimp(AActor* Killer)
 		return;
 	}
 	bLimp = true;
+	EndDaze();
 
 	// Stop the AI first: a behaviour tree still issuing move orders fights the ragdoll.
 	if (AController* MyController = GetController())

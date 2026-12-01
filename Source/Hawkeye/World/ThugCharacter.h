@@ -503,8 +503,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Thug")
 	float GetStaggerRemaining() const { return StaggerRemaining; }
 
-	/** Tests: counts the stagger down as Tick does, without the rest of Tick. */
-	void UpdateStaggerForTest(float DeltaSeconds) { StaggerRemaining = FMath::Max(0.f, StaggerRemaining - DeltaSeconds); }
+	/**
+	 * Counts the stagger down, then the daze it leads to (a flinch ends into a daze, a daze into a lockout). Tick calls it;
+	 * public for tests (gameplay-semantics.md, "The daze").
+	 */
+	void UpdateStagger(float DeltaSeconds);
+
+	/** Tests: counts the stagger and the daze down as Tick does, without the rest of Tick. */
+	void UpdateStaggerForTest(float DeltaSeconds) { UpdateStagger(DeltaSeconds); }
+
+	/** Dazed: holds his ground facing whoever hit him and attacks nothing (EThugSense::Dazed). Not incapacitated. */
+	UFUNCTION(BlueprintPure, Category = "Thug|Daze")
+	bool IsDazed() const { return DazeRemaining > 0.f; }
+
+	/** Seconds of daze left; 0 when he is not dazed. */
+	UFUNCTION(BlueprintPure, Category = "Thug|Daze")
+	float GetDazeRemaining() const { return DazeRemaining; }
+
+	/** The breath after a daze: he may move and face but is granted no token and starts no attack (EThugSense::DazeLockout). */
+	UFUNCTION(BlueprintPure, Category = "Thug|Daze")
+	bool IsInDazeLockout() const { return DazeLockoutRemaining > 0.f; }
+
+	/** Seconds of the breath left. */
+	UFUNCTION(BlueprintPure, Category = "Thug|Daze")
+	float GetDazeLockoutRemaining() const { return DazeLockoutRemaining; }
+
+	/** True while a flinch that will end in a daze is running. */
+	bool IsDazePending() const { return bDazePending; }
+
+	/** Ends a daze early (a knockdown, death), with no lockout. Safe when he is not dazed. */
+	void EndDaze();
 
 	/**
 	 * Kate's heavy: he goes over (a ragdoll when the mesh can, otherwise only the state), stays down
@@ -643,7 +671,23 @@ public:
 
 	/** How long a hit reaction holds him, seconds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Hit", meta = (ClampMin = "0.0"))
-	float StaggerSeconds = 0.5f;
+	float StaggerSeconds = 0.35f;
+
+	/** How long he is dazed once a flinch from the player ends, seconds (gameplay-semantics.md, "The daze"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Daze", meta = (ClampMin = "0.0"))
+	float DazeSeconds = 1.f;
+
+	/** He is not dazed again within this long of the start of his last daze, and the hits that count are those inside it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Daze", meta = (ClampMin = "0.0"))
+	float DazeGuardSeconds = 4.f;
+
+	/** After a daze ends he is granted no token and starts no attack for this long, seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Daze", meta = (ClampMin = "0.0"))
+	float PostDazeLockoutSeconds = 0.4f;
+
+	/** Staggers from the player inside DazeGuardSeconds that daze him: 1, and 3 for the heavy, who does not flinch. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Daze", meta = (ClampMin = "1"))
+	int32 DazeHitsNeeded = 1;
 
 	/** Speed of the shove away from whoever hit him, cm/s. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Hit", meta = (ClampMin = "0.0"))
@@ -1154,6 +1198,31 @@ protected:
 private:
 	/** Seconds of stagger left. */
 	float StaggerRemaining = 0.f;
+
+	/**
+	 * The daze: a flinch the player caused that will end in one, the seconds of it and of the breath after it left, when
+	 * the last began (world seconds), and when the player's recent staggers landed (for DazeHitsNeeded).
+	 */
+	bool bDazePending = false;
+	float DazeRemaining = 0.f;
+	float DazeLockoutRemaining = 0.f;
+	double LastDazeStartSeconds = -1000.0;
+	TArray<double> PlayerStaggerTimes;
+
+	/** The Dazed clip while the daze lasts, and where it plays. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DazeMontage;
+	TWeakObjectPtr<UAnimInstance> DazeInstance;
+
+	/** Whether this stagger from By is one that dazes him (counts it; the guard, the hits needed). */
+	bool RegistersDazingHit(AActor* By);
+
+	/** Starts the daze: the swing is broken, his token goes back, the clip plays. */
+	void BeginDaze();
+
+	/** Plays the Dazed clip when the set has one and it is not already playing; stops it with Stop. */
+	void UpdateDazeClip();
+	void StopDazeClip();
 
 	/** Seconds left of a combo ender's finisher window, and of the last parry's stagger. */
 	float FinisherWindowRemaining = 0.f;

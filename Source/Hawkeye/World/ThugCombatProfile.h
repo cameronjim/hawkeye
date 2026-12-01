@@ -61,6 +61,20 @@ struct HAWKEYE_API FThugCombatTuning
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit", meta = (ClampMin = "0.0"))
 	float GetUpBlendSeconds = 0.f;
 
+	// --- The daze (AThugCharacter) ---
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Daze", meta = (ClampMin = "0.0"))
+	float DazeSeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Daze", meta = (ClampMin = "0.0"))
+	float DazeGuardSeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Daze", meta = (ClampMin = "0.0"))
+	float PostDazeLockoutSeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Daze", meta = (ClampMin = "1"))
+	int32 DazeHitsNeeded = 1;
+
 	// --- The melee fight (AThugAIController) ---
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0.0"))
