@@ -336,6 +336,45 @@ def assign(folder, bp_name, anim_set):
     c.log("updated", full + ".CombatAnimSet", anim_set.get_name())
 
 
+# The thugs' footwork loops (manifest lines with "locomotion": true): plain sequences the locomotion switch plays while a
+# thug holds his facing and moves, soft references on BP_Thug (BP_Archer and the heavy inherit them). A clip that is not on
+# disk leaves its property as it was (empty on a fresh clone: the thug walks as before).
+STRAFE_FOLDER = "/Game/Mannequin/Animations/Combat"
+STRAFE_PROPERTIES = [("strafe_back_anim", "A_StrafeBack_Authored"), ("strafe_left_anim", "A_StrafeLeft_Authored"),
+                     ("strafe_right_anim", "A_StrafeRight_Authored")]
+
+
+def assign_strafes(folder="/Game/Blueprints/AI", bp_name="BP_Thug"):
+    full = c.asset_path(folder, bp_name)
+    bp = c.load_or_none(full)
+    cdo = c.blueprint_cdo(bp) if bp is not None else None
+    if cdo is None:
+        c.log("skipped", full + ".Strafe*Anim", "no Blueprint")
+        return
+    changed, missing = [], []
+    for prop, asset in STRAFE_PROPERTIES:
+        sequence = c.load_or_none(STRAFE_FOLDER + "/" + asset)
+        if sequence is None:
+            missing.append(asset)
+            continue
+        try:
+            current = soft_path(cdo.get_editor_property(prop))
+        except Exception as exc:  # noqa: BLE001
+            c.log_error("{0}.{1}".format(bp_name, prop), exc)
+            continue
+        if current == sequence.get_path_name().split(".")[0]:
+            continue
+        cdo.set_editor_property(prop, sequence)
+        changed.append(prop)
+    if changed:
+        c.compile_blueprint(bp)
+        c.save(bp)
+        c.log("updated", full, "set " + ", ".join(changed))
+    else:
+        c.log("exists" if not missing else "skipped", full + ".Strafe*Anim",
+              "already set" if not missing else "not imported: " + ", ".join(missing))
+
+
 def run():
     order = manifest_order()
     numbers = manifest_clip_numbers()
@@ -357,6 +396,7 @@ def run():
         for bp_folder, bp_name in users:
             assign(bp_folder, bp_name, anim_set)
         sets[character] = anim_set
+    assign_strafes()
     return sets
 
 
