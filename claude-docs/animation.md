@@ -438,12 +438,24 @@ the elbow 50 cm in 0.2 s), no wrist inside the torso, no joint under the floor.
 | BowDraw, BowAimIdle, BowFire | uefn | (out of the set) | 0.36, 2.0, 0.5 s | nock to anchor, a breathing hold, release and follow-through back to the nock |
 | Takedown_Victim | ue4 | TakedownVictim | 1.73 s | a jolt, hands up to her arm, head back; heels go, dragged down onto his back, limp; holds its last frame |
 | Takedown_Attacker | uefn | TakedownAttacker | 1.73 s | steps in, right arm across his chest, left hand on his side; sits back, drags him down in two steps each way (root motion, about 95 cm), crouches over him, lets go, stands |
+| Dazed | ue4 (thugs, archers) | Dazed (loops) | 2.0 s | guard dropped to the chest and loose, head hanging and rolling slowly over, shoulders slumped, a sway over the feet and one small unsteady half-step (0.88 to 1.15 s) that catches him, a shuffle back; first and last pose the same |
+| Strafe_Back | ue4 | (locomotion, no montage) | 0.6 s | a guarded back-pedal, two steps a cycle, 60 cm a step at 200 cm/s, toes first, hands up |
+| Strafe_Left, Strafe_Right | ue4 | (locomotion) | 0.6 s | a boxer's side shuffle at 200 cm/s: the lead foot steps out, the trail closes to a shoulder's width, never crossing; three step-closes a cycle |
 
 The takedown pair is authored in one frame: her capsule at the origin, his 55 cm ahead, both facing the same way. His clip
 is built first (the ue4 rig comes first) and her hands are keyed on his solved collarbone and ribs frame by frame,
 divided by her driver's 0.93 scale. Her root carries the drag (`root_pos`: `clipkit` solves her other places relative to
 it and keys the armature object, which is the root bone in the FBX); her montage takes root motion. Strips:
 `takedown_paired.png` and, for comparison, `takedown_before.png` (she stands still while he is thrown away).
+
+**The strafe set (2026-12-01).** The three strafes are looping sequences, not montages: the manifest lines carry `"locomotion": true`,
+so `import_combat_anims.py` retargets each to `/Game/Mannequin/Animations/Combat/A_Strafe<Back|Left|Right>_Authored` and builds no
+`AM_`. `create_combat_anims.assign_strafes` puts them on `BP_Thug`'s `Strafe*Anim`. `AThugCharacter` plays one while he moves holding
+his facing (the back-pedal), picked by the angle of travel against his facing and played at ground speed over 200 cm/s (rules in
+`gameplay-semantics.md`, "Thug footwork"). The clips are in place and the planted check adds the body's travel back
+(`extra["treadmill"]` in `clipkit.py`) so a foot that stays on the floor passes though it slides under the pelvis; a loop's last frame
+must equal its first (`extra["seam_check"]`). `--only strafe_back,strafe_left,strafe_right,dazed`; each renders a side and a front
+strip (`ue4_<Clip>.png`, `ue4_<Clip>_front.png`). Without the clips every one falls back (the walk, no daze clip).
 
 The hit clips start with the whole body moved toward the blow by the shove the game gives (light 10 cm, heavy 28 cm at
 500 cm/s) and step back onto the capsule, so the feet stay put in the world while the shove slides the capsule.

@@ -1537,7 +1537,7 @@ tuned in `DA_ThugProfile_*` ("Combat tuning assets").
 - **Back-pedal.** During `BackAway` and the melee `BackOff` he keeps facing his target while he moves (the movement does
   not turn him to his path, `AThugAIController::SetBackPedal`) and turns toward her at the combat turn rate. He walks
   at `BackPedalSpeed` (200 cm/s) while he does, and at his usual speed again however the move ends. These are short
-  moves on the walk clip; step clips are C6.
+  moves; since 2026-12-01 they play the strafe clips ("Thug footwork" below), not the walk.
 - **Turns are turns.** Where the controller turns a stopped or back-pedalling thug to face his target (holding still for
   a swing, a burst, a draw, on the ring, in `Pressed`, behind cover) he turns at `CombatTurnRateDegreesPerSecond` (540),
   never in one frame. A swing (or a whip) starts only once he faces her within `SwingFacingToleranceDegrees` (45): the
@@ -1588,14 +1588,44 @@ estimate for the owner to set in `DA_ThugProfile_*`.
   decision.
 - **How it looks.** The role `ECombatAnimRole::Dazed` (a loop, in place, full body: `DefaultSlot`) plays for the length of the
   daze through `HawkeyeCombatAnim::Play`, as the knockdown clip does, and is played again when a flinch cut it and the daze
-  is not over. No clip is authored yet; with none in the set nothing plays and he stands facing his attacker, which is the
-  fallback ("The fallback rule", animation.md). The role is listed in `ROLES` and `ROLE_DEFAULTS` so a clip named for it is
+  is not over. The clip is `Dazed` (animation.md, "Authored clips": 2.0 s, guard dropped to the chest and loose, head hanging and rolling,
+  shoulders slumped, a sway and one small unsteady half-step, first and last pose the same). It loops: a daze is 1.0 s, so it
+  normally plays inside one pass, and `UpdateDazeClip` plays it again when a flinch cut it and the daze is not over, or a daze
+  tuned longer than the clip runs on. A knockdown (`KnockdownFor`), the end of the daze and death stop the montage
+  (`EndDaze`, `StopDazeClip`, 0.15 s blend). With none in the set nothing plays and he stands facing his attacker, which is
+  the fallback ("The fallback rule", animation.md). The role is listed in `ROLES` and `ROLE_DEFAULTS` so a clip named for it is
   picked up.
 - **The overlay.** `BuildThugLines` says `DAZED 0.62s` for a dazed thug and `daze lockout 0.21s` in the breath.
 - Measured (2026-12-01, the lap bot): CrimeAmbush's fight lasted 9.8 to 10.1 s and cost 1 or 2 hits with 2 parries (10.1 s and 1
   hit before the daze); the Campaign lap's fight 13.3 s and 4 hits (15.9 s and 5 before). The pressure floor held.
 - Tests: `Hawkeye.Daze.*` and `Hawkeye.ThugTree.Compiles` (the tree's shape now has `Dazed`) in `ThugTreeTest.cpp`,
   `Hawkeye.CombatDebug.DazedThug`; the daze tests use a Kate under a player controller (the rule's "player").
+
+### Thug footwork (built 2026-12-01, phase C6 of docs/research/PLAN_COMBAT.md)
+A thug who moves while holding his facing toward a target used to play the forward walk while travelling backwards. Three
+locomotion loops now cover it (animation.md, "Authored clips": `Strafe_Back`, `Strafe_Left`, `Strafe_Right`, 0.6 s each, in place,
+authored at 200 cm/s, the back-pedal's `BackPedalSpeed`). They are properties of `AThugCharacter` (`StrafeBackAnim`,
+`StrafeLeftAnim`, `StrafeRightAnim`, soft references; `StrafeAnimSpeed` 200), set on `BP_Thug` by `create_combat_anims.py`
+after the import (BP_Archer and the heavy inherit them).
+- **When.** Only while he holds his facing as he moves, which is the controller's back-pedal (`AThugAIController::IsBackPedalling`,
+  on during `BackAway` and the melee `BackOff`), and only above `WalkAnimSpeedThreshold` (20 cm/s). The ring fidget does not hold
+  his facing (it is an ordinary move, so the movement turns him to his path and the walk plays), so it has no strafe. Not holding
+  it: idle, walk and run exactly as before.
+- **Which.** The angle between his velocity and the way his mesh faces (`HawkeyeLocomotion::GetTravelAngleDegrees`, signed, + to
+  his right) falls in a bucket (`ChooseStrafeDirection`): within 45 degrees of straight ahead Forward (the existing walk or run),
+  within 45 of straight back `StrafeBack`, between them `StrafeLeft` or `StrafeRight`. The bucket chosen last update is kept until
+  the angle is `StrafeHysteresisDegrees` (10) past a boundary, so a thug on an edge does not flip between two clips.
+- **How fast.** The play rate is ground speed over `StrafeAnimSpeed`, held between 0.6 and 1.5 (`ComputeStrafePlayRate`), set on
+  the playing sequence after each change (the engine resets it to 1 when a sequence is swapped), so the feet keep to the floor
+  when the speed is tuned. Any other sequence plays at 1.
+- **Fallback.** A bucket whose clip is empty (every automation test, a clone without the clips) plays what he would have
+  played: the walk, the run or the idle. `PickStrafeClip` returns null for it.
+- **The clips.** The body moves at 200 cm/s and each foot on the floor slides under it at that speed (the build script checks
+  the foot stays put in the world with a treadmill term, `extra["treadmill"]`). The back-pedal is two steps a cycle (60 cm a
+  step, toes first). The side shuffle is three step-closes a cycle (40 cm each): two 60 cm step-closes would put the feet 90 cm
+  apart, so the cycle length matches and the cadence does not. Guard up in all three.
+- Tests: `Hawkeye.Footwork.*` (`ThugFootworkTest.cpp`): the angle, the buckets and their hysteresis, the clip pick and rate
+  clamps, and a thug with a brain through each case including a missing clip.
 
 ## Thug variety and squad alert (built 2026-09-26)
 - Thugs run `ST_Thug`, a headless-built StateTree with states Stunned, (Dazed, 2026-12-01) Reposition, Cover,

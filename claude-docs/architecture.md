@@ -494,7 +494,7 @@ in `WBP_*`; behaviour in the C++ parent.
 - Body animation: `BP_Kate` derives from the Game Animation Sample's `SandboxCharacter_CMC`, whose
   motion-matching AnimBP owns the body. The character writes its gait, crouch and aim into the sample's
   `CharacterInputState` every update (`SyncGaspInputState`). `HawkeyeLocomotion` (`LocomotionAnim`) is the
-  idle and walk clip switch for a mesh with no AnimBP (thugs). `FHawkeyeBodyLook` (`BodyLook`) draws a
+  idle and walk clip switch for a mesh with no AnimBP (thugs); a thug who holds his facing as he moves (the back-pedal) plays a strafe clip chosen by his direction of travel and played at ground speed over the clip's 200 cm/s (`gameplay-semantics.md`, "Thug footwork"). `FHawkeyeBodyLook` (`BodyLook`) draws a
   different skeletal mesh over the driver mesh (Kate: Paragon's Sparrow over the UEFN mannequin; thugs, the heavy
   and Clint: Quaternius's body over their mannequins) through a Retarget Pose From Mesh AnimBP. Setup: `animation.md`.
 - `UHawkeyeMovementComponent` (`Player/HawkeyeMovementComponent`): the character's
