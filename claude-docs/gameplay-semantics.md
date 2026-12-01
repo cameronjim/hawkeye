@@ -1987,20 +1987,22 @@ format is in `claude-docs/asset-conventions.md`, "Interior layouts".
   gunner's burst; never on archers, never on an unblockable swing (a boss's, see "Bosses"). A boss's parry stagger is
   shorter and opens no finisher.
 - Finisher: F on a staggered or knocked-down thug within 200 cm (the stealth takedown is
-  tried first). 1.2 s: lunge, camera 40 cm in, time 0.5 for 0.4 s, lethal at 0.35 s,
+  tried first; since 2026-12-01 a light or heavy press with only such a thug in reach starts it too, "Standing strikes and
+  downed thugs"). 1.2 s: lunge, camera 40 cm in, time 0.5 for 0.4 s, lethal at 0.35 s,
   thrown ragdoll; input locked, invulnerable. With the bow up it's a sweep. Gate (2026-09-27):
   only a knocked-down thug, a parry-staggered thug, or one hit by a combo ender within
   the last 1.0 s qualifies; ordinary hit staggers (0.35 s since 2026-12-01, 0.5 s before) do not. Fight times barely changed.
 - Hit lean: 5 degrees for 0.2 s away from the hit direction, on thugs and Kate, through
   the IK post-process graph. Strike poses: light punches the right hand out over 0.1 s
   and back over 0.2 s; heavy both hands over 0.25 s; bow finisher sweeps the bow hand.
-- Soft lock: dodges turn toward the nearest thug within 400 cm in front over 0.1 s (strikes use
+- Soft lock: dodges turn toward the nearest thug (never one on the floor or getting up) within 400 cm in front over 0.1 s (strikes use
   the melee assist below since 2026-09-28). A dodge during a telegraph within 300 cm gives 0.1 s
   of slow motion.
 
 ## Melee assist (built 2026-09-28, from playtest note "punching in their general direction")
 - Where she means: the move stick's direction if it was pushed in the last 0.15 s, else the
-  camera's forward. A strike (every light of the chain and the heavy) picks the best living thug
+  camera's forward. A strike (every light of the chain and the heavy) picks the best living thug (one on the floor or getting up
+  is never picked since 2026-12-01, "Standing strikes and downed thugs")
   within 350 cm (flat, 200 cm up or down) and 60 degrees of it: the lowest distance / 350 plus
   angle / 60, so one straight down the stick beats a nearer one off to the side. The log names the
   pick ("light assist picks BP_Thug_C_2 at 240 cm, 18 deg off where she meant") or says nobody.
@@ -2014,7 +2016,7 @@ format is in `claude-docs/asset-conventions.md`, "Interior layouts".
   never more than 260 cm, and takes the longer of its own time and 0.8 of the time to the hit.
 - Kate's strikes sweep a 60 cm sphere (35 before) 120 cm ahead.
 - Forgiveness: if the sweep finds nobody, the thug picked at the press is still hit when he is
-  alive, within 1.3 times the attack's reach (Range + Radius, 234 cm for her strikes, measured to
+  alive and not on the floor or getting up (2026-12-01), within 1.3 times the attack's reach (Range + Radius, 234 cm for her strikes, measured to
   his capsule's edge) and within 30 degrees of the swing's direction when the hit lands (with a
   clip, at any tick of its hit window). So a thug stepping back mid-swing is still hit; one who
   was never a valid pick is not.
@@ -2027,6 +2029,37 @@ format is in `claude-docs/asset-conventions.md`, "Interior layouts".
   Story roof 4.4 / 0 / 100, duel 9.1 / 0 / 100, street 15.3 / 1 / 100; Normal roof 4.4 / 0 / 100,
   duel 8.9 / 0 / 100, street 17.0 / 3 / 100; Hard roof 4.4 / 0 / 100, duel 9.1 / 0 / 100, street
   17.1 / 3 / 63. All won, 0 untelegraphed hits.
+
+## Standing strikes and downed thugs (built 2026-12-01, phase C4 of docs/research/PLAN_COMBAT.md)
+From "enemy can fall and we are still standing up and punching nothing but it registers". A downed thug's capsule is left
+standing where he fell (Pawn response off, but still a Pawn to a sweep by object type), so before this a standing punch
+hit it: the contact plan aimed at it, a ragdoll's capsule counted in the limb sweep, and the forgiveness landed the blow on
+it after a missed sweep. Pinned by `Hawkeye.Melee.NoHitOnDownedFromStanding`, `...NoForgivenessOnDowned`,
+`...NoHitOnDownedChainLight`, `...PickSkipsDowned`, `...LightOnDownedThugIsTheFinisher`; rules in `UHawkeyeMeleeRules`
+(`IsDownedForStrike`, `CanStrikeHurt`), enforced in `UMeleeComponent` and `AHawkeyeCharacter`.
+- One rule: a strike by Kate or Clint (an `AHawkeyeCharacter`, whoever controls him) cannot hurt a thug who is knocked down
+  (by clip or by ragdoll) or getting up, unless its `FHawkeyeMeleeAttack::bMayStrikeDowned` is set (default off, no move sets it
+  yet: a ground strike can be added as data). `CanStrikeHurt(striker is Hawkeye, target, bMayStrikeDowned)` is the one
+  predicate. A thug's own strikes, arrows, explosions, the hazard and the finisher do not go through it and are unchanged
+  (an arrow still sticks in a downed thug).
+- Where it is asked: the assist's pick and the soft lock skip such a thug (so she does not turn or warp to an empty capsule;
+  with only him near, the swing goes where she is facing and hits nothing); the swing's target is let go at the press and on
+  every tick of the swing (a thug who goes down after the pick is no longer aimed at: no warp, no turn, no forgiveness);
+  `IsStrikeCandidate` (the limb sweep, so the sweep goes on to a standing thug behind him), the capsule sweep of a procedural
+  swing and `FindForgivenTarget` refuse him; and `ResolveSweep` asks again before any damage, so nothing about him
+  happens: no damage, no reaction, no hit-stop, no hit sound, no puff, no `OnAttackLanded`, no forgiven count. The swing is a
+  miss.
+- The finisher is what a downed thug is for. A light, chain light or heavy that starts (a held or buffered light too) with
+  no standing thug the assist would pick, and a thug within the finisher's reach that `IsFinisherTarget` accepts, starts the
+  finisher as F does (the combat history notes a finisher press). With a standing thug who is a valid pick, the strike wins
+  (a parry-staggered thug who stands is still struck, as before). Clint as the partner (the AI's `StartLightAttack`) runs
+  the same strike code, so he gets the strike rule; he never turns a press into a finisher (his controller does not use F).
+  The F key is unchanged.
+- Checked on the machine before the fix (test world, 500 health thug, 48 swings: knocked down by clip, by ragdoll, getting
+  up; light and heavy; in front and beside him; a procedural and a clip-timed swing; pressed and with him set as the target
+  at the press): every one damaged him (15 for a light, 35 for a heavy), the ragdoll's clip swing by forgiveness. A thug who
+  went down after the pick took the blow in all 16 cases, by the capsule sweep when he stayed and by the forgiveness when he
+  was 250 cm off, and the chain's next light hit him. After: none.
 
 ## Combat readability (built 2026-09-29, from playtest note "combat isn't super clear at this stage")
 Rules in `Source/Hawkeye/Combat/CombatReadability.h` (pure, tested by `Hawkeye.Melee.TargetMarker*`,
@@ -2198,7 +2231,7 @@ the bodies' side is `UHitReactionComponent` (on Kate, Clint and every thug); the
 on every `FHawkeyeMeleeAttack`, the hit-stop, reaction and knockout tuning on the component, `ImpactWeight` on each arrow.
 - Contact. Every swing has a target (Kate's assist pick; a thug's or boss's own target, given at his telegraph) and aims at
   a region of him: head (`head`), torso (`spine_03`, else down the spine) or legs (`thigh_r`); a body on the floor is hit
-  in the torso. The swing is moved so the striker's capsule stands `ContactDistance` (times the striker's scale) from that
+  in the torso (only by a move that may strike a downed target; Kate's standing strikes never aim at one, 2026-12-01). The swing is moved so the striker's capsule stands `ContactDistance` (times the striker's scale) from that
   bone, flat, turned onto it (`PlanContact`): a root-motion clip (Kate) by the motion warp `CombatTarget`, kept on him
   through the wind-up; a procedural swing by her lunge; an in-place clip (thugs) by a slide over the last `ApproachSeconds`
   (0.2) of the telegraph; a boss's lunge stops at the contact distance. The slide is never backward; inside the distance
@@ -2206,7 +2239,8 @@ on every `FHawkeyeMeleeAttack`, the hit-stop, reaction and knockout tuning on th
   assist forgiveness ("... warp refused: too far ...; it whiffs" in the log). The capsules stop anyone closer than 68 cm.
 - The hit. A clip-timed swing (its `ANS_HitWindow`) is found by its limbs: a `StrikeRadius` (15 cm) sphere swept from each
   striking limb's place last tick to now (`Limbs`: fists, feet, both, or a held weapon's hand, middle and far end) against
-  the target's physics bodies; his capsule counts only when he has none or lies in a ragdoll. The limb nearest him goes
+  the target's physics bodies; his capsule counts only when he has none or lies in a ragdoll (and never for Kate's or
+  Clint's strike on a thug who is down or getting up, 2026-12-01). The limb nearest him goes
   first. A procedural swing (no clip) keeps the sweep from the capsule. Kate's forgiveness is unchanged (when in reach).
   Parry, dodge, guard, unblockable, finisher and token rules are untouched: the slide never changes when a blow lands.
 - The impact: where it met him (the limb's sweep, or his capsule's front at the striking limb's height), which way it
@@ -2933,7 +2967,7 @@ Rules in `UHawkeyeHitContactRules` (`IsLyingOnBack`, `ComputeGetUpAlignment`, `R
 - Control: he does not move (movement off) and stays incapacitated (the AI's Stunned state) until the clip ends, then
   walks again; nothing can hold him longer than the clip.
 - A blow while he gets up: the damage, flash and alert land, but no stagger, no shove and no clip: he finishes getting
-  up. A knockdown (a heavy, a bola, a blast) puts him down again and the knockdown starts over.
+  up. (Kate's and Clint's standing strikes no longer land on him at all, 2026-12-01; this is for arrows and the rest.) A knockdown (a heavy, a bola, a blast) puts him down again and the knockdown starts over.
 - Fixed with it: a ragdoll get-up re-attached a mesh whose root body still simulated, which the engine refuses at
   runtime, so the mesh was left at the world's origin, a metre under the street, after every blast. The mesh is now
   placed on the capsule while its bodies blend out and attached once they stop.
