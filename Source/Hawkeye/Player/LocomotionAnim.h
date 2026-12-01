@@ -36,4 +36,46 @@ namespace HawkeyeLocomotion
 	 * be facing the wrong way along a direction it does not have.
 	 */
 	HAWKEYE_API float GetFacingAlongVelocity(const USkeletalMeshComponent* Mesh, const FVector& Velocity);
+
+	/**
+	 * Footwork while a character holds his facing and moves (a thug's back-pedal): which way he is going relative to the
+	 * way he faces. Forward is the ordinary walk or run; the other three are the strafe clips.
+	 */
+	enum class EStrafeDirection : uint8
+	{
+		Forward,
+		Back,
+		Left,
+		Right,
+	};
+
+	/** Beyond this many degrees of the buckets' 45 degree boundaries the previous bucket is kept (no flicker). */
+	constexpr float StrafeHysteresisDegrees = 10.f;
+
+	/** The play rate is the ground speed over the clip's authored speed, held between these. */
+	constexpr float StrafeMinPlayRate = 0.6f;
+	constexpr float StrafeMaxPlayRate = 1.5f;
+
+	/**
+	 * Signed angle in degrees from the facing to the direction of travel on the ground: 0 forward, +90 to his right,
+	 * -90 to his left, 180 straight back. Zero for a velocity with no ground direction or a facing with none.
+	 */
+	HAWKEYE_API float GetTravelAngleDegrees(const FVector& Velocity, const FVector& Facing);
+
+	/**
+	 * The bucket for a travel angle: Forward within 45 degrees of straight ahead, Back within 45 of straight back, Left
+	 * and Right between. Previous is the bucket chosen last time; it is kept while the angle is within
+	 * StrafeHysteresisDegrees past a boundary, so a thug sitting on one does not flip between two clips.
+	 */
+	HAWKEYE_API EStrafeDirection ChooseStrafeDirection(float AngleDegrees, EStrafeDirection Previous);
+
+	/**
+	 * The sequence a strafe bucket plays, or null for "none of the strafes": null for Forward, and for a bucket whose clip is
+	 * missing (the caller then plays the idle, walk or run it would have, as before the clips).
+	 */
+	HAWKEYE_API UAnimSequence* PickStrafeClip(
+		EStrafeDirection Direction, UAnimSequence* Back, UAnimSequence* Left, UAnimSequence* Right);
+
+	/** Ground speed over the clip's authored speed, clamped to the min and max rates; 1 for a clip with no authored speed. */
+	HAWKEYE_API float ComputeStrafePlayRate(float GroundSpeed, float AuthoredSpeed);
 }

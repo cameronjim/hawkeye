@@ -1863,9 +1863,38 @@ bool AThugCharacter::BeginGetUpClip(bool bFromRagdoll)
 	return true;
 }
 
+bool AThugCharacter::IsHoldingFacing() const
+{
+	const AThugAIController* Brain = Cast<AThugAIController>(GetController());
+	return Brain && Brain->IsBackPedalling();
+}
+
+UAnimSequence* AThugCharacter::SelectStrafeAnim(HawkeyeLocomotion::EStrafeDirection& OutDirection) const
+{
+	using namespace HawkeyeLocomotion;
+	OutDirection = EStrafeDirection::Forward;
+	if (!IsHoldingFacing())
+	{
+		return nullptr;
+	}
+	const float Angle = GetTravelAngleDegrees(GetVelocity(), GetMeshFacing(GetMesh()));
+	OutDirection = ChooseStrafeDirection(Angle, StrafeDirection);
+	// A missing clip for the bucket plays what he would have: the walk or run.
+	return PickStrafeClip(OutDirection, StrafeBackAnim.LoadSynchronous(), StrafeLeftAnim.LoadSynchronous(),
+		StrafeRightAnim.LoadSynchronous());
+}
+
 UAnimSequence* AThugCharacter::SelectLocomotionAnim() const
 {
 	const float Speed = GetVelocity().Size2D();
+	if (Speed > WalkAnimSpeedThreshold)
+	{
+		HawkeyeLocomotion::EStrafeDirection Direction;
+		if (UAnimSequence* Strafe = SelectStrafeAnim(Direction))
+		{
+			return Strafe;
+		}
+	}
 	if (Speed > RunAnimSpeedThreshold && RunAnim)
 	{
 		return RunAnim;
@@ -1882,7 +1911,36 @@ void AThugCharacter::UpdateLocomotionAnimation()
 
 	// A greybox thug with no mesh still tracks which animation it would be playing, which is
 	// what the test asserts on; there is simply nothing to play it through.
-	HawkeyeLocomotion::PlayIfChanged(GetMesh(), SelectLocomotionAnim(), CurrentLocomotionAnim);
+	UAnimSequence* Wanted = nullptr;
+	float Rate = 1.f;
+	const float Speed = GetVelocity().Size2D();
+	HawkeyeLocomotion::EStrafeDirection Direction = HawkeyeLocomotion::EStrafeDirection::Forward;
+	if (Speed > WalkAnimSpeedThreshold)
+	{
+		Wanted = SelectStrafeAnim(Direction);
+		if (Wanted)
+		{
+			// The feet keep to the floor at any speed: the clip's authored speed against his ground speed.
+			Rate = HawkeyeLocomotion::ComputeStrafePlayRate(Speed, StrafeAnimSpeed);
+		}
+	}
+	StrafeDirection = Direction;
+	if (!Wanted)
+	{
+		Wanted = SelectLocomotionAnim();
+	}
+
+	const bool bChanged = HawkeyeLocomotion::PlayIfChanged(GetMesh(), Wanted, CurrentLocomotionAnim);
+	// A new sequence starts at rate 1 (the engine resets it); a strafe's rate follows his speed from frame to frame.
+	if (bChanged || !FMath::IsNearlyEqual(Rate, CurrentLocomotionRate, 0.02f))
+	{
+		USkeletalMeshComponent* SkeletalMesh = GetMesh();
+		if (SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset() && (!bChanged || Rate != 1.f))
+		{
+			SkeletalMesh->SetPlayRate(Rate);
+		}
+		CurrentLocomotionRate = Rate;
+	}
 }
 
 void AThugCharacter::SetAlertState(EThugAlertState NewState)

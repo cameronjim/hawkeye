@@ -8,6 +8,7 @@
 #include "ISpudObject.h"
 #include "Player/BodyLook.h"
 #include "Player/BodyPose.h"
+#include "Player/LocomotionAnim.h"
 #include "Player/PropGrip.h"
 #include "World/ThugTypes.h"
 #include "ThugCharacter.generated.h"
@@ -864,6 +865,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation")
 	TObjectPtr<UAnimSequence> DeathAnim;
 
+	/**
+	 * Footwork clips for a thug who is moving while he holds his facing toward a target (the controller's back-pedal): a
+	 * guarded back-pedal and a side shuffle each way, in place loops authored at StrafeAnimSpeed (claude-docs/animation.md,
+	 * "Authored clips"). Empty (every test, a clone without the clips): he plays the walk or run as before.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation")
+	TSoftObjectPtr<UAnimSequence> StrafeBackAnim;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation")
+	TSoftObjectPtr<UAnimSequence> StrafeLeftAnim;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation")
+	TSoftObjectPtr<UAnimSequence> StrafeRightAnim;
+
+	/** Ground speed in uu/s the strafe clips were authored for (the back-pedal's BackPedalSpeed); the play rate is speed over it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation", meta = (ClampMin = "1.0"))
+	float StrafeAnimSpeed = 200.f;
+
+	/** True while the controller holds his facing toward a target as he moves (the back-pedal). */
+	bool IsHoldingFacing() const;
+
+	/** The play rate of the sequence he is playing: ground speed over StrafeAnimSpeed for a strafe, 1 otherwise. */
+	float GetLocomotionPlayRate() const { return CurrentLocomotionRate; }
+
+	/** Which bucket of travel against his facing the last locomotion update chose (Forward unless he is holding his facing). */
+	HawkeyeLocomotion::EStrafeDirection GetStrafeDirection() const { return StrafeDirection; }
+
 	/** Ground speed in uu/s above which the thug is walking rather than standing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thug|Animation", meta = (ClampMin = "0.0"))
 	float WalkAnimSpeedThreshold = 20.f;
@@ -1187,6 +1215,13 @@ protected:
 	/** Whichever of IdleAnim / WalkAnim / RunAnim is playing, so Tick only re-plays on a real change. */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> CurrentLocomotionAnim;
+
+	/** The strafe clip for his travel against his facing, or null (none, a missing clip, not holding facing). Out: the bucket. */
+	UAnimSequence* SelectStrafeAnim(HawkeyeLocomotion::EStrafeDirection& OutDirection) const;
+
+	/** The bucket chosen last update (the hysteresis's memory) and the rate set on the playing sequence. */
+	HawkeyeLocomotion::EStrafeDirection StrafeDirection = HawkeyeLocomotion::EStrafeDirection::Forward;
+	float CurrentLocomotionRate = 1.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Thug")
 	EThugAlertState AlertState = EThugAlertState::Calm;
