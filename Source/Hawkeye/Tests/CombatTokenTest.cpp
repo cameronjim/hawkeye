@@ -244,7 +244,8 @@ bool FHawkeyeTokensBudgetPerDifficulty::RunTest(const FString& Parameters)
 	const float Ranged[] = {1.f, 1.f, 2.f};
 	const float Gap[] = {0.9f, 0.45f, 0.3f};
 	const float OffScreen[] = {1.2f, 1.0f, 0.8f};
-	const float Share[] = {0.5f, 0.5f, 0.5f};
+	// Normal's whole share since 2026-12-01: two melee attackers may both hold one (decision 11).
+	const float Share[] = {0.5f, 1.0f, 0.5f};
 	const float Separation[] = {90.f, 60.f, 45.f};
 	const float Interval[] = {0.6f, 0.45f, 0.35f};
 	const float Grace[] = {0.8f, 0.6f, 0.45f};
@@ -430,19 +431,20 @@ bool FHawkeyeTokensSubsystemBudgets::RunTest(const FString& Parameters)
 	const FHawkeyeTokenGrant First = Tokens->RequestToken(Front, Kate, EHawkeyeAttackKind::Melee, true);
 	TestTrue(TEXT("The thug in front is granted"), First.bGranted);
 	TestEqual(TEXT("On her screen: no minimum telegraph"), First.MinTelegraphSeconds, 0.f);
-	TestFalse(TEXT("A second melee thug is not: two thugs share one token on Normal"),
+	TestTrue(TEXT("A second melee thug, 90 degrees round her, is too: on Normal two attackers both hold one"),
 		Tokens->RequestToken(Side, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
 	TestTrue(TEXT("A shooter is: the ranged budget is its own"),
 		Tokens->RequestToken(Shooter, Kate, EHawkeyeAttackKind::Ranged, true).bGranted);
 	TestTrue(
 		TEXT("Clint has his own budget"), Tokens->RequestToken(Other, Clint, EHawkeyeAttackKind::Melee, true).bGranted);
 	const FHawkeyeTokenBudgetView View = Tokens->GetBudgetView(Kate, EHawkeyeAttackKind::Melee);
-	TestTrue(TEXT("The view: the thug in front holds it"), View.Holders.Num() == 1 && View.Holders[0] == Front);
-	TestTrue(TEXT("And the one at her side waits"), View.Waiters.Num() == 1 && View.Waiters[0] == Side);
-	TestEqual(TEXT("Normal's budget"), View.Budget, 1);
+	TestTrue(TEXT("The view: both hold one"), View.Holders.Num() == 2 && View.Holders.Contains(Front) && View.Holders.Contains(Side));
+	TestEqual(TEXT("Nobody waits"), View.Waiters.Num(), 0);
+	TestEqual(TEXT("Normal's budget for two"), View.Budget, 2);
 
 	// Given back: the gap before the next.
 	Tokens->ReleaseToken(Front);
+	Tokens->ReleaseToken(Side);
 	TestFalse(TEXT("Nobody straight after a token comes back"),
 		Tokens->RequestToken(Side, Kate, EHawkeyeAttackKind::Melee, true).bGranted);
 	TestWorld.AdvanceClock(0.3f);
@@ -556,14 +558,14 @@ bool FHawkeyeTokensShortOfTheRing::RunTest(const FString& Parameters)
 	const FHawkeyeTestWorld TestWorld;
 	AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
 	AThugAIController* Brain =
-		Kate ? SpawnAlertedThug(TestWorld, FVector(400.f, 0.f, 0.f), EThugWeapon::Fists, Kate) : nullptr;
+		Kate ? SpawnAlertedThug(TestWorld, FVector(320.f, 0.f, 0.f), EThugWeapon::Fists, Kate) : nullptr;
 	const UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
 	if (!Brain || !Tokens)
 	{
 		AddError(TEXT("Failed to spawn Kate and a thug."));
 		return false;
 	}
-	TestEqual(TEXT("The ring is 300 cm out"), Brain->MeleeWaitRingDistance, 300.f);
+	TestEqual(TEXT("The ring is 220 cm out"), Brain->MeleeWaitRingDistance, 220.f);
 	ThinkThug(Brain, Brain->ThinkIntervalSeconds);
 	TestTrue(
 		TEXT("100 cm outside the ring he is ready, and alone he is granted"), Tokens->HoldsToken(Brain->GetThug()));
@@ -595,8 +597,55 @@ bool FHawkeyeTokensMeleeAndRanged::RunTest(const FString& Parameters)
 	const FFightLog Fight = RunFight(TestWorld, Kate, Brains, 20.f);
 	AddInfo(FString::Printf(TEXT("Melee at once at most %d; steps with a swing and a burst together %d."),
 		Fight.MostMeleeAtOnce, Fight.MeleeAndRangedOverlaps));
-	TestEqual(TEXT("Two melee thugs share one token on Normal: never together"), Fight.MostMeleeAtOnce, 1);
+	// Normal's budget for two is two since 2026-12-01, but a second swing at once comes only from another side: these
+	// two stand 45 degrees apart round her, inside Normal's 60 degree separation, so they still never swing together.
+	TestEqual(TEXT("Two melee thugs 45 degrees apart never swing together on Normal"), Fight.MostMeleeAtOnce, 1);
 	TestTrue(TEXT("A swing and a gunner's burst may overlap"), Fight.MeleeAndRangedOverlaps > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHawkeyeTokensTwoMeleeOnNormal, "Hawkeye.Tokens.TwoMeleeOnNormal", HawkeyeTokenTest::Flags)
+
+bool FHawkeyeTokensTwoMeleeOnNormal::RunTest(const FString& Parameters)
+{
+	using namespace HawkeyeTokenTest;
+	// Two fists thugs on either side of her (gameplay-semantics.md, "Staying in the fight", decision 11): on Normal both
+	// may hold a token, their blows still the impact interval apart; on Story and Hard they share one, as before.
+	for (const EHawkeyeDifficulty Difficulty : {EHawkeyeDifficulty::Story, EHawkeyeDifficulty::Normal, EHawkeyeDifficulty::Hard})
+	{
+		FHawkeyeScopedSettingsOverride Level(On(Difficulty));
+		const FString Name = UDifficultySubsystem::GetDifficultyName(Difficulty).ToString();
+		const FHawkeyeTestWorld TestWorld;
+		AHawkeyeCharacter* Kate = SpawnKate(TestWorld);
+		if (!Kate)
+		{
+			return false;
+		}
+		const TArray<AThugAIController*> Brains = {
+			SpawnAlertedThug(TestWorld, FVector(200.f, 0.f, 0.f), EThugWeapon::Fists, Kate),
+			SpawnAlertedThug(TestWorld, FVector(-200.f, 0.f, 0.f), EThugWeapon::Fists, Kate),
+		};
+		if (Brains.Contains(nullptr))
+		{
+			AddError(TEXT("Failed to spawn the two thugs."));
+			return false;
+		}
+		const FFightLog Fight = RunFight(TestWorld, Kate, Brains, 12.f);
+		const int32 Budget = UHawkeyeCombatTokenRules::ScaleBudgetForGroup(
+			FMath::RoundToInt(UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::MeleeTokens)), 2,
+			UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::TokenGroupShare));
+		const float Interval = UDifficultySubsystem::GetTableValue(Difficulty, EDifficultyStat::ImpactIntervalSeconds);
+		AddInfo(FString::Printf(TEXT("%s: budget %d for two; at most %d swinging at once, blows at least %.2f s apart."), *Name, Budget,
+			Fight.MostMeleeAtOnce, Fight.ShortestImpactGap));
+		TestEqual(Name + TEXT(": the group budget for two"), Budget, Difficulty == EHawkeyeDifficulty::Normal ? 2 : 1);
+		TestEqual(Name + TEXT(": that many swing at once"), Fight.MostMeleeAtOnce, Budget);
+		TestTrue(Name + TEXT(": no two blows land closer than the impact interval (one step of slack)"),
+			Fight.ShortestImpactGap >= Interval - 0.051f);
+		for (const AThugAIController* Brain : Brains)
+		{
+			TestTrue(Name + TEXT(": both swing"), Fight.SwingsBy.FindRef(Brain->GetThug()) >= 2);
+		}
+	}
 	return true;
 }
 
@@ -671,8 +720,10 @@ bool FHawkeyeTokensGroupScale::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Nobody on it yet: one, so the first to ask can be granted"), R::ScaleBudgetForGroup(2, 0, 0.5f), 1);
 	TestEqual(TEXT("A whole share: the budget"), R::ScaleBudgetForGroup(2, 2, 1.f), 2);
 
-	// In the subsystem, Normal: two melee thugs never hold together; a third makes room for a second.
+	// In the subsystem, Hard (Normal until 2026-12-01, when Normal's whole share let two thugs both hold one): two melee
+	// thugs never hold together; a third makes room for a second.
 	using namespace HawkeyeTokenTest;
+	FHawkeyeScopedSettingsOverride Hard(On(EHawkeyeDifficulty::Hard));
 	const FHawkeyeTestWorld TestWorld;
 	UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(TestWorld.Get());
 	ACharacter* Kate = SpawnBody(TestWorld, FVector::ZeroVector);

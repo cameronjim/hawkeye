@@ -34,7 +34,8 @@ namespace HawkeyeDifficulty
 		{ EDifficultyStat::RangedTokens, { 1.f, 1.f, 2.f } },
 		{ EDifficultyStat::TokenGapSeconds, { 0.9f, 0.45f, 0.3f } },
 		{ EDifficultyStat::OffScreenTelegraphSeconds, { 1.2f, 1.0f, 0.8f } },
-		{ EDifficultyStat::TokenGroupShare, { 0.5f, 0.5f, 0.5f } },
+		// Normal's whole share: two melee attackers may both hold one (decision 11 of docs/research/PLAN_COMBAT.md).
+		{ EDifficultyStat::TokenGroupShare, { 0.5f, 1.0f, 0.5f } },
 		{ EDifficultyStat::MeleeSeparationDegrees, { 90.f, 60.f, 45.f } },
 		{ EDifficultyStat::ImpactIntervalSeconds, { 0.6f, 0.45f, 0.35f } },
 		{ EDifficultyStat::HitGraceSeconds, { 0.8f, 0.6f, 0.45f } },

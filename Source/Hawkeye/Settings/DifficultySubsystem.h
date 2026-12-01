@@ -40,7 +40,7 @@ enum class EDifficultyStat : uint8
 	TokenGapSeconds,
 	/** The shortest telegraph of an attack granted from off her screen, seconds: 1.2 / 1.0 / 0.8. */
 	OffScreenTelegraphSeconds,
-	/** A budget is at most this share of the attackers on it, rounded up (never under 1): 0.5 / 0.5 / 0.5. */
+	/** A budget is at most this share of the attackers on it, rounded up (never under 1): 0.5 / 1.0 / 0.5. */
 	TokenGroupShare,
 	/** Two melee attackers at once must come at her at least this far apart round her, degrees: 90 / 60 / 45. */
 	MeleeSeparationDegrees,
