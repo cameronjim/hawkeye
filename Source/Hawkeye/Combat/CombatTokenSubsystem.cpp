@@ -3,7 +3,6 @@
 #include "Hawkeye.h"
 #include "Combat/HealthComponent.h"
 #include "Camera/PlayerCameraManager.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -234,10 +233,6 @@ FHawkeyeTokenGrant UCombatTokenSubsystem::RequestToken(
 				Line.Num() - 1));
 		}
 	}
-	if (IsDebugEnabled())
-	{
-		DrawDebug(Entry, Target, Line.IndexOfByKey(Index));
-	}
 	return {Entry.bHolding, Entry.bHolding ? Entry.MinTelegraphSeconds : 0.f};
 }
 
@@ -465,27 +460,4 @@ FHawkeyeTokenBudgetView UCombatTokenSubsystem::GetBudgetView(const AActor* Targe
 		}
 	}
 	return View;
-}
-
-void UCombatTokenSubsystem::DrawDebug(const FEntry& Entry, const AActor* Target, int32 PlaceInLine) const
-{
-	const AActor* Attacker = Entry.Attacker.Get();
-	UWorld* World = GetWorld();
-	if (!Attacker || !World)
-	{
-		return;
-	}
-	const FVector Head = Attacker->GetActorLocation() + FVector(0.f, 0.f, 110.f);
-	const FColor Colour = Entry.bHolding ? FColor::Red : FColor(150, 150, 150);
-	DrawDebugLine(World, Head, Target->GetActorLocation(), Colour, false, -1.f, 0, Entry.bHolding ? 3.f : 1.f);
-	FString Label = TEXT("cooling");
-	if (Entry.bHolding)
-	{
-		Label = TEXT("TOKEN");
-	}
-	else if (PlaceInLine != INDEX_NONE)
-	{
-		Label = FString::Printf(TEXT("waits #%d"), PlaceInLine + 1);
-	}
-	DrawDebugString(World, Head + FVector(0.f, 0.f, 30.f), Label, nullptr, Colour, -1.f, true);
 }

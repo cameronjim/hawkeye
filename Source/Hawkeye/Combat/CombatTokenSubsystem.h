@@ -117,7 +117,7 @@ public:
 	/** Starts Target's pressure count again (a lap's fight beginning). */
 	void ResetPressure(const AActor* Target);
 
-	/** hawkeye.DebugTokens: lines from holders and waiters to their target, and every grant and return at Log. */
+	/** hawkeye.DebugTokens: UCombatDebugSubsystem draws the lines; every grant and return is logged at Log. */
 	static bool IsDebugEnabled();
 
 private:
@@ -185,8 +185,6 @@ private:
 
 	/** Ends Entry's hold: the budget's gap starts now. */
 	void EndHold(FBudget& Budget, FEntry& Entry, const AActor* Target, EHawkeyeAttackKind Kind, const TCHAR* Why);
-
-	void DrawDebug(const FEntry& Entry, const AActor* Target, int32 PlaceInLine) const;
 
 	TMap<TObjectKey<AActor>, FTargetTokens> Targets;
 };

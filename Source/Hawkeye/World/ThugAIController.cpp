@@ -393,6 +393,11 @@ AThugCharacter* AThugAIController::GetThug() const
 	return Cast<AThugCharacter>(GetPawn());
 }
 
+TArray<FName> AThugAIController::GetActiveStatePath() const
+{
+	return StateTreeComponent ? StateTreeComponent->GetActiveStatePath() : TArray<FName>();
+}
+
 EThugAlertState AThugAIController::GetAlertState() const
 {
 	const AThugCharacter* Thug = GetThug();

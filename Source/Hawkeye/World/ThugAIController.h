@@ -314,6 +314,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Thug")
 	AActor* GetTarget() const { return TargetActor; }
 
+	/** The active ST_Thug states, root first ("Thug", "Attack", "Melee", "HoldRing"); empty with no tree running. */
+	TArray<FName> GetActiveStatePath() const;
+
+	/** Seconds of the melee cooldown left before he may ask for a token again. */
+	float GetMeleeCooldownRemaining() const { return MeleeCooldownRemaining; }
+
 	/** Points him at Target, as a sighting would. A hit from the player does this too. */
 	UFUNCTION(BlueprintCallable, Category = "Thug")
 	void SetTarget(AActor* Target) { TargetActor = Target; }
