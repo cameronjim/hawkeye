@@ -113,6 +113,7 @@ STEPS = [
     ("mission data", "create_mission_data"),
     ("partner", "create_partner"),
     ("enemies", "create_enemies"),
+    ("combat data", "create_combat_data"),
     ("bow ik", "create_bow_ik"),
     ("kate look", "create_kate_look"),
     ("bodies", "import_bodies"),
