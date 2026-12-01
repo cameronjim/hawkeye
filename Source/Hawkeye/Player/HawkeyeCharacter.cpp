@@ -9,6 +9,7 @@
 #include "Combat/BowIKAnimInstance.h"
 #include "Combat/CombatAnimPlayback.h"
 #include "Combat/CombatAnimSet.h"
+#include "Combat/CombatMoveSet.h"
 #include "Combat/FinisherComponent.h"
 #include "HawkeyePlayerController.h"
 #include "Audio/HawkeyeAudioMath.h"
@@ -292,6 +293,7 @@ void AHawkeyeCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	ApplyMoveSet();
 	ApplyTuningToComponents();
 	UpdateMaxWalkSpeed();
 	bIndoorCamera = AHawkeyeGameMode::WantsInteriorCamera(GetWorld());
@@ -1523,6 +1525,21 @@ void AHawkeyeCharacter::StopAim()
 	{
 		Weapon->SetAiming(false);
 	}
+}
+
+void AHawkeyeCharacter::ApplyMoveSet()
+{
+	if (!MoveSet || !MoveSet->bHasValues)
+	{
+		return;
+	}
+	const TArray<FName> Unmatched = MoveSet->ApplyTo(this);
+	for (const FName& Name : Unmatched)
+	{
+		UE_LOG(LogHawkeye, Error, TEXT("%s: move set %s value %s has no property of that name and type."), *GetName(),
+			*MoveSet->GetName(), *Name.ToString());
+	}
+	UE_LOG(LogHawkeye, Log, TEXT("%s: applied move set %s."), *GetName(), *MoveSet->GetName());
 }
 
 void AHawkeyeCharacter::ApplyTuningToComponents()

@@ -25,6 +25,7 @@ class UAnimSequence;
 class AThugCharacter;
 class UBowComponent;
 class UCameraComponent;
+class UCombatMoveSet;
 class UInputAction;
 class UInputMappingContext;
 class UHealthComponent;
@@ -1325,6 +1326,9 @@ protected:
 	 */
 	void ApplyTuningToComponents();
 
+	/** Copies MoveSet's values over her own properties. First thing in BeginPlay; does nothing without values. */
+	void ApplyMoveSet();
+
 	// --- Components -----------------------------------------------------------------------------
 
 	/**
@@ -1482,6 +1486,15 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hawkeye|Animation")
 	TObjectPtr<UCombatAnimSet> CombatAnimSet;
+
+	/**
+	 * Her strikes, parry and dodge as a data asset (DA_MoveSet_Kate, DA_MoveSet_Clint). BeginPlay copies its values over the
+	 * properties of the same names below (ApplyMoveSet), so a number is tuned in the editor and felt on the next Play. None,
+	 * or an asset that has never been given values, keeps the constructor's and the Blueprint's (gameplay-semantics.md,
+	 * "Combat tuning assets").
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hawkeye|Melee")
+	TObjectPtr<UCombatMoveSet> MoveSet;
 
 	/** The tap: 15 damage, lands 0.1 s in, 0.3 s in all, staggers, 20 cm lunge. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Hawkeye|Melee")
