@@ -4,6 +4,7 @@
     "comboFinishAttack": {
       "animRole": "Light3",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -30,6 +31,7 @@
     "comboFollowAttack": {
       "animRole": "Light2",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -61,6 +63,7 @@
     "heavyAttack": {
       "animRole": "Heavy",
       "bKnockdown": true,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -91,6 +94,7 @@
     "lightAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -138,6 +142,7 @@
     "comboFinishAttack": {
       "animRole": "Light3",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -164,6 +169,7 @@
     "comboFollowAttack": {
       "animRole": "Light2",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -195,6 +201,7 @@
     "heavyAttack": {
       "animRole": "Heavy",
       "bKnockdown": true,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -225,6 +232,7 @@
     "lightAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -273,6 +281,7 @@
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -306,6 +315,7 @@
     "fistsAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -336,6 +346,7 @@
     "heavySwingAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -376,6 +387,7 @@
     "pistolWhipAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -410,6 +422,7 @@
     "shieldBashAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -445,6 +458,7 @@
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -478,6 +492,7 @@
     "fistsAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -508,6 +523,7 @@
     "heavySwingAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -548,6 +564,7 @@
     "pistolWhipAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -582,6 +599,7 @@
     "shieldBashAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -617,6 +635,7 @@
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -650,6 +669,7 @@
     "fistsAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -680,6 +700,7 @@
     "heavySwingAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -720,6 +741,7 @@
     "pistolWhipAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -754,6 +776,7 @@
     "shieldBashAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -789,6 +812,7 @@
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -822,6 +846,7 @@
     "fistsAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -852,6 +877,7 @@
     "heavySwingAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -892,6 +918,7 @@
     "pistolWhipAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -926,6 +953,7 @@
     "shieldBashAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -961,6 +989,7 @@
     "batAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -994,6 +1023,7 @@
     "fistsAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -1024,6 +1054,7 @@
     "heavySwingAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -1064,6 +1095,7 @@
     "pistolWhipAttack": {
       "animRole": "Light1",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
@@ -1098,6 +1130,7 @@
     "shieldBashAttack": {
       "animRole": "Heavy",
       "bKnockdown": false,
+      "bMayStrikeDowned": false,
       "bStagger": true,
       "bUnblockable": false,
       "contact": {
