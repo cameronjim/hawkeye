@@ -382,6 +382,15 @@ TArray<FString> UCombatDebugSubsystem::BuildThugLines(const AHawkeyeCharacter& K
 		{
 			Line += FString::Printf(TEXT("  STAGGERED %.2fs"), Thug->GetStaggerRemaining());
 		}
+		// A flinch can sit on top of a daze: both are said, the daze last.
+		if (Thug->IsDazed())
+		{
+			Line += FString::Printf(TEXT("  DAZED %.2fs"), Thug->GetDazeRemaining());
+		}
+		else if (Thug->IsInDazeLockout())
+		{
+			Line += FString::Printf(TEXT("  daze lockout %.2fs"), Thug->GetDazeLockoutRemaining());
+		}
 		Lines.Add(Line);
 	}
 	return Lines;
