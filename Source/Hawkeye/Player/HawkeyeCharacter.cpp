@@ -406,6 +406,14 @@ void AHawkeyeCharacter::EmitMovementNoise()
 	MakeNoise(Loudness, this, GetActorLocation());
 }
 
+void AHawkeyeCharacter::EmitStrikeNoise(const FVector& Where)
+{
+	if (StrikeNoiseLoudness > 0.f)
+	{
+		MakeNoise(StrikeNoiseLoudness, this, Where);
+	}
+}
+
 void AHawkeyeCharacter::HandleDeath(UHealthComponent* /*Health*/, AActor* Killer)
 {
 	// Once a fight the partner gets her back up. Either way she is down first, for DownedMaxSeconds at
@@ -2718,6 +2726,9 @@ void AHawkeyeCharacter::UpdateArmPoses()
 
 void AHawkeyeCharacter::HandleMeleeLanded(AActor* HitActor, float /*DamageDealt*/, FName /*AttackName*/)
 {
+	// A fight can be heard (claude-docs/gameplay-semantics.md, "The squad alert is a shout"): at the point of impact.
+	EmitStrikeNoise(MeleeComponent && MeleeComponent->GetLastImpact().bValid ? MeleeComponent->GetLastImpact().Point
+		: (HitActor ? HitActor->GetActorLocation() : GetActorLocation()));
 	// The chain's last light or a heavy is what earns the finisher; a jab on its own does not.
 	const bool bComboEnder = !bSwingIsLight || SwingStep >= Combo.Settings.ChainLength - 1;
 	if (AThugCharacter* Thug = bComboEnder ? Cast<AThugCharacter>(HitActor) : nullptr)
@@ -2936,6 +2947,7 @@ bool AHawkeyeCharacter::TryParry()
 	UHawkeyeAudioSubsystem::PlayAt(this, ParrySound, Contact, TEXT("parry"));
 	// "Reduce flashing" draws the ring at 30%: a smaller flash, the same read.
 	UHawkeyeVfxSubsystem::SpawnAt(this, ParryVfx, Contact, (-To).Rotation(), UHawkeyeVfxSubsystem::ParryEvent, FlashScale);
+	EmitStrikeNoise(Contact);
 	ApplyTimeWarp(ParryHitStopSeconds, HitStopTimeDilation);
 	NoteCombatPress(HawkeyeCombatPress::Parry, ECombatPressOutcome::Started);
 	UE_LOG(LogHawkeye, Log, TEXT("%s: parried %s's %s from %.0f cm (%d parries)."), *GetNameSafe(this), *GetNameSafe(Thug),

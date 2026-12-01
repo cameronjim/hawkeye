@@ -233,6 +233,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hawkeye|Movement")
 	float GetMovementNoiseLoudness() const;
 
+	/** The noise a landed strike or a parry makes (StrikeNoiseLoudness), and making it at Where. */
+	float GetStrikeNoiseLoudness() const { return StrikeNoiseLoudness; }
+	void EmitStrikeNoise(const FVector& Where);
+
 	/**
 	 * True while a takedown or a finisher is playing, or a scripted beat holds her (SetScriptedLock); movement,
 	 * strikes, dodges and firing are ignored.
@@ -2097,6 +2101,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hawkeye|Noise", meta = (ClampMin = "0.0"))
 	float WalkNoiseLoudness = 0.4f;
+
+	/**
+	 * The noise a landed melee strike or a parry makes at the point of impact (MakeNoise, as her footsteps do), so a fight
+	 * is heard: below GunshotLoudnessThreshold a calm thug who hears it turns Suspicious and goes to look. 0 is silent.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hawkeye|Noise", meta = (ClampMin = "0.0"))
+	float StrikeNoiseLoudness = 1.f;
 
 	/** Timer body: emits one movement noise event if the player is making any. */
 	void EmitMovementNoise();

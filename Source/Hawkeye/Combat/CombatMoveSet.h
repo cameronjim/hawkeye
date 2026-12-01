@@ -121,6 +121,11 @@ struct HAWKEYE_API FHawkeyeMoveSetTuning
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "0.0"))
 	float HeavyCameraPunchSeconds = 0.f;
+
+	// --- Noise ---
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Noise", meta = (ClampMin = "0.0"))
+	float StrikeNoiseLoudness = 0.f;
 };
 
 /**
