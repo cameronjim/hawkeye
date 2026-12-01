@@ -1153,7 +1153,7 @@ parts, all in the files named:
   not, so he swings through it; her heavy, 35, does not either), her heavy does not knock him down
   (`bResistsKnockdown`: he leans back from it; a blast or a bola still puts him over), his swings are the move set's
   `Combo` in order through the thug's own tree (`ST_Thug`'s melee, attack tokens and all: he asks for a token like
-  anyone), and he does not back off after two swings.
+  anyone), and he never backs off after his swings (`MeleeSwingsBeforeBackOff` 1000).
 - His finisher (second pass, 2026-11-10): with the move set's `bFinisherOnlyWhenWinded` (on by default) a finisher
   takes him only inside his winded window (`AThugCharacter::bFinisherNeedsGrantedWindow`; the rule is
   `UBossRules::IsFinisherOpen`). A parry, a combo ender or a knockdown opens nothing on a boss; on a thug each still
@@ -1270,7 +1270,7 @@ parts, all in the files named:
 - The lane's width comes from his reach (2026-11-10; it was 170 and the lure caught him in one lap run of four): half
   width = where he stops to let a swing land (`MeleeCloseDistance`, 120) + his longest lunge (the haymaker's 60) + her
   capsule (35) + 25 (`_arena.SANTA_HALF_WIDTH`, `create_boss.HAZARD`). So with Kate just outside the lit strip, Tomas
-  closing on her stops inside it, and waiting on his 300 cm ring he stands across its middle. `Hawkeye.Lap.SocialClub`
+  closing on her stops inside it, and waiting on his ring (300 cm then, 220 since 2026-12-01) he stands across it. `Hawkeye.Lap.SocialClub`
   stands her 60 cm outside its edge across from him while it telegraphs and asserts the sweep catches him at least once.
 - The confetti arrow (`DA_Arrow_Confetti`, slot 5, the smoke arrow's slot, which Act 1 never fills otherwise): a smoke
   effect retuned by data (`BP_Effect_Confetti`, a child of `ASmokeCloud`: 350 cm for 2.5 s, the wrapping-paper burst
@@ -1486,7 +1486,8 @@ the last input came from a pad.
 - Thug melee: `EThugWeapon` is Fists, Bat, Pistol (the gunner), Bow (the archer) and Shield (the heavy); fists and bat rush in. Alerted and within
   250 cm they rush at 450 cm/s, close to 120 cm, and swing after a 0.6 s wind-up (a log
   line and a glowing mask) for 15 (fists) or 25 (bat) with a stagger; cooldown 1.2 s;
-  after two swings they back off 2 m. Hitting a thug during the wind-up cancels the swing.
+  after three swings they back off 120 cm, facing her (two swings and 2 m until 2026-12-01: see "Staying in the
+  fight" below). Hitting a thug during the wind-up cancels the swing.
 - Feel: 2-frame hit stop (time 0.1 for 0.033 s) on melee hits (4 frames on a landed heavy since
   2026-09-29, see "Combat readability"), camera shake when Kate is hit, a 0.1 s flash on a hit thug,
   and desaturation plus vignette under 40% health.
@@ -1497,6 +1498,57 @@ the last input came from a pad.
   RoofPair; a street pair (bat, gunner) patrolling 40 m of the Avenue A sidewalk by the park. Verify
   projects every thug's feet onto the navmesh.
 
+### Staying in the fight (built 2026-12-01, phase C5 of docs/research/PLAN_COMBAT.md)
+From the baseline session (docs/playtests/2026-12-01-combat-baseline.md): "they turn around and walk away when you are
+trying to hit them. they should be trying to fight back". The overlay read `Reposition > BackAway` (a gunner's retreat);
+the code also walked a staggered melee thug out to his ring and backed him off after two swings, back turned. Every
+number below is a property on `AThugAIController` or `AThugCharacter` and a field of `FThugCombatTuning`, so it is
+tuned in `DA_ThugProfile_*` ("Combat tuning assets").
+- **Pressed.** A thug is pressed while his target has landed a hit on him within the last `PressedMemorySeconds` (1.5)
+  and stands within `PressedRadius` (250 cm) of him (`EThugSense::Pressed`). The controller records who hit him and when
+  from his damage path (`AThugCharacter::HandleHealthChanged`, which every hit that costs him health reaches, staggering
+  or not); a hit from anyone who is not his target (Clint's, another thug's) does not count.
+- **A pressed melee thug stays in the fight.** Under `Attack > Melee` the state `Pressed` is tried after `Swing` and
+  before `HoldRing`: he does not walk to the ring. He holds his ground turned to her, stepping in only when she is
+  beyond his next swing's `Range` but still inside `PressedRadius`, and asks for a melee token as `HoldRing` does; with
+  one he goes to `Swing`. A thug on the ring who becomes pressed (the heavy, whom a punch does not stagger) leaves
+  `HoldRing` or `BackOff` for it. `BackOff` is never entered while he is pressed. When she stops hitting him for
+  `PressedMemorySeconds`, or steps out of `PressedRadius`, he goes back to the ring.
+- **A stagger no longer sets up a walk-away.** A stagger (`HitReaction`, a parry's included) sets his swing count toward
+  the back-off to 0. A swing the stagger cancels starts the cooldown a finished swing starts (`MeleeCooldownSeconds`, or
+  `PistolWhipCooldownSeconds` for a gunner's whip). He still gives his token back when staggered.
+- **A pressed gunner fights back at close range.** A gunner is not `Crowded` while he is pressed. `Attack > Gunner >
+  CloseQuarters`, tried first under `Gunner`, is entered when he is pressed or she is inside `CloseQuartersRange`
+  (180 cm): he holds his ground facing her (stepping in when she is pressed on him from beyond the range) and strikes
+  with `PistolWhipAttack` through his melee component: 10 damage, 0.5 s wind-up, 0.6 s recovery, range 110, radius 35,
+  staggers, not a knockdown, parryable, the fists' strike clip (`Light1`), telegraphed like any thug swing (the glyph,
+  the mask, the parry window). It asks for a melee token like any melee attacker and has its own cooldown,
+  `PistolWhipCooldownSeconds` (1.5). He fires no burst in `CloseQuarters`; a burst under way is broken when he enters it.
+  He leaves it when he is neither pressed nor inside the range and no whip is under way.
+- **A gunner still makes space, facing her, and only after he has had his say.** `Crowded` for a gunner is her inside
+  `RetreatTriggerDistance` (300 cm) and him not pressed. `BackAway` is entered only when he is crowded and has had his
+  say (`EThugSense::HadHisSay`): a pistol whip finished since she came inside 300 cm, or she has been inside it for
+  `PressedMemorySeconds` without hitting him; never while a whip or a burst is under way. He backs off to
+  `RetreatToDistance` (450 cm; 600 until 2026-12-01). A gunner in cover leaves it for `CloseQuarters` or, crowded with his
+  say had, for `BackAway`; he does not take cover while crowded.
+- **Back-pedal.** During `BackAway` and the melee `BackOff` he keeps facing his target while he moves (the movement does
+  not turn him to his path, `AThugAIController::SetBackPedal`) and turns toward her at the combat turn rate. These are
+  short moves on the walk clip; step clips are C6.
+- **Turns are turns.** Where the controller turns a stopped or back-pedalling thug to face his target (holding still for
+  a swing, a burst, a draw, on the ring, in `Pressed`, behind cover) he turns at `CombatTurnRateDegreesPerSecond` (540),
+  never in one frame. A swing (or a whip) starts only once he faces her within `SwingFacingToleranceDegrees` (45): the
+  contact plan whiffs a strike that starts further round than its `MaxTurnDegrees` (75 for a thug's), so the wind-up and
+  its telegraph start when he is square to her and land a full wind-up later. A burst needs no facing (its shots follow
+  his aim, not his body); he turns during its 0.8 s telegraph. A thug walking somewhere still faces where he walks.
+- **The ring is closer, the back-off smaller and rarer.** `MeleeWaitRingDistance` 220 (was 300),
+  `MeleeSwingsBeforeBackOff` 3 (was 2), `MeleeBackOffDistance` 120 (was 200).
+- **Two melee attackers on Normal may both hold a token** (the owner's decision 11): `TokenGroupShare` on Normal is 1.0,
+  so two attackers have a group budget of 2; the impact spacing still keeps their blows `ImpactIntervalSeconds` apart.
+  Story and Hard keep 0.5 ("Attack tokens").
+- Tests: `Hawkeye.ThugTree.Pressed*`, `Hawkeye.Thug.StaggerResetsTheBackOff`, `Hawkeye.Thug.TurnsAtARate`,
+  `Hawkeye.Thug.RingAndBackOff`, `Hawkeye.Gunner.CloseQuarters*`, `Hawkeye.Gunner.RetreatRule`,
+  `Hawkeye.Tokens.TwoMeleeOnNormal`.
+
 ## Thug variety and squad alert (built 2026-09-26)
 - Thugs run `ST_Thug`, a headless-built StateTree with states Stunned, Reposition, Cover,
   Attack, Investigate, Patrol in priority order; every thug runs it, tests and C++ spawns
@@ -1505,7 +1557,8 @@ the last input came from a pad.
 - Gunner: 0.8 s telegraph (pistol raised, glint, log line), then a burst of 3 shots of 12
   damage 0.25 s apart, scattered in a 6 degree base cone ("Ranged thug accuracy"). Takes cover after a burst or when aimed at
   within 6 degrees: nearest blocked point within 800 cm on his level, hides 1.2 s, peeks,
-  new cover every 6 s. Backs off to 600 cm if the player closes inside 300 cm. EMP jam
+  new cover every 6 s. Inside 300 cm he fights at close range with a pistol whip and backs off to 450 cm, facing
+  her, only once he has had his say ("Staying in the fight"; before 2026-12-01 he backed off to 600 cm at once). EMP jam
   holds fire. Any hit breaks the burst.
 - Archer (`BP_Archer`, `EThugWeapon::Bow`, Barney's people): 1.2 s draw with a purple
   glint, 30 damage, 5000 cm/s, leads the chest (or the centre when she crouches, so a
@@ -2178,8 +2231,10 @@ number: each asset starts as a capture of today's values.
 - **What they hold.** `UCombatMoveSet` (`DA_MoveSet_Kate`, `DA_MoveSet_Clint`; `Source/Hawkeye/Combat/CombatMoveSet.h`): her
   four strikes, combo ender and soft turn, the light buffer and heavy hold, the target-assist numbers, parry, dodge, perfect
   dodge and the camera's reaction to a landed blow. `UThugCombatProfile` (`DA_ThugProfile_Fists`, `_Bat`, `_Gunner`, `_Heavy`,
-  `_Archer`; `Source/Hawkeye/World/ThugCombatProfile.h`): his attacks, stagger, shove, knockdown and get-up, and the
-  controller's rush, melee ring, back-off, cooldown, gunner range, burst and retreat, sight confirmation and squad alert.
+  `_Archer`; `Source/Hawkeye/World/ThugCombatProfile.h`): his attacks (the gunner's pistol whip among them), stagger,
+  shove, knockdown and get-up, and the controller's rush, melee ring, back-off, cooldown, gunner range, burst, retreat,
+  close quarters and whip cooldown, the pressed memory and radius, the combat turn rate, sight confirmation and squad
+  alert.
   Both are `UHawkeyeTuningAsset` (`CombatTuning.h`) and live in `/Game/Blueprints/Combat/`.
 - **Copy by name.** Every property of the asset's struct has the name and type of a `UPROPERTY` on the character (a thug's
   are on `AThugCharacter` or `AThugAIController`), and the asset copies by that name, in both directions: `CaptureFromClass`
@@ -2204,7 +2259,10 @@ number: each asset starts as a capture of today's values.
   only when it changed). `Tools/Editor/create_combat_data.py`, a step of `create_all.py`, creates a missing asset from the
   capture and then lays that file's entry over it, so a fresh clone gets what was tuned. **It never overwrites an asset that
   exists.** When an existing asset differs from the file it logs one `differs` line: run the export to keep the editor's
-  values, or set `HAWKEYE_TUNING_FORCE=1` and run it again to take the file's. It also names the assets on `BP_Kate`,
+  values, or set `HAWKEYE_TUNING_FORCE=1` and run it again to take the file's. `HAWKEYE_TUNING_RECAPTURE=1` instead
+  recaptures every asset, new or existing, from its class's defaults and ignores the file: for a change that adds
+  fields or changes C++ defaults, run it, then the export, and commit the assets and the JSON. **It discards every value
+  tuned in the editor**: export first and check the JSON's diff if anything was tuned. It also names the assets on `BP_Kate`,
   `BP_Clint`, `BP_Thug`, `BP_Thug_Heavy` and `BP_Archer`. The routine for a tuning session: change the asset, Play, run
   the export, commit the JSON.
 - **Not in them yet.** The perception radii (`SightRadius` and the rest are read when the controller is constructed, before
@@ -2222,9 +2280,11 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
 - Each target (Kate, or Clint when a thug is fighting him) has two budgets, melee (fists, bat, the heavy's
   bash and swing) and ranged (a gunner's burst, an archer's draw): how many of her attackers may be
   attacking at once. Melee 1 / 2 / 3 and ranged 1 / 1 / 2 at Story / Normal / Hard, then scaled to the group:
-  at most `TokenGroupShare` (0.5 on all three) of the attackers on that budget, rounded up, never under 1
-  (`ScaleBudgetForGroup`). The attackers are everyone who asked on it in the last 3 s and is not dead
-  (`RosterSeconds`), in line or not, so one staggered thug does not shrink the group. Two thugs share one token, three or four share two, Hard's three needs five or six.
+  at most `TokenGroupShare` (0.5 / 1.0 / 0.5; 0.5 on all three until 2026-12-01) of the attackers on that budget,
+  rounded up, never under 1 (`ScaleBudgetForGroup`). The attackers are everyone who asked on it in the last 3 s and is
+  not dead (`RosterSeconds`), in line or not, so one staggered thug does not shrink the group. On Normal two thugs both
+  hold one, and more never pass Normal's two; on Story and Hard two thugs share one token, three or four share two,
+  Hard's three needs five or six.
   Story stays one swing and one shot.
 - Two at once come from different sides: a second (or third) melee token goes only to a waiter standing at least
   `MeleeSeparationDegrees` (90 / 60 / 45) round her from every melee holder (`IsSeparatedFromHolders`); the first in
@@ -2253,7 +2313,8 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
   widget). It is the game's spider-sense.
 - Only an attacker ready to attack is granted (a melee thug within reach of his place on the ring, off his
   cooldown and not backing off; a gunner off his pause and not jammed; an archer past his gap with a line).
-- A melee thug without a token closes to a ring 300 cm round her and holds his place on it facing her;
+- A melee thug without a token closes to a ring 220 cm round her (300 until 2026-12-01) and holds his place on it
+  facing her, unless she is pressing him ("Staying in the fight": then he holds his ground where he is);
   places are spread at least 70 degrees apart (40 before the group pass; wider than Normal's 60 so neighbours
   can both come) in the order the thugs stand round her, each moving as little as he can. He is not parked there: every 1.0 to 2.2 s he either shifts 25 degrees to one side of his
   place (the other side next time) or, a 0.35 chance, feints 120 cm in toward her and back out over 0.9 s
@@ -2270,7 +2331,7 @@ group pass lets several come at once, Spider-Man style, and keeps every blow ans
 - `GetPressure` / `ResetPressure` count, per target, the most holders at once by kind and together, grants,
   grants that overlapped another melee holder and blows pushed later; the laps record their own per-fight numbers
   (testing.md, "Fight pressure").
-- Unchanged: the back-off after two swings, the cooldowns, the stand-off round a downed player (the
+- Unchanged by this pass: the back-off (after two swings then; three since 2026-12-01), the cooldowns, the stand-off round a downed player (the
   same ring walk, 450 cm, orbiting), difficulty damage, squad alerts.
 - `hawkeye.DebugTokens 1` draws, every frame, a line from each alerted thug within 15 m to the player: red for a
   holder, grey for one in line or in his cooldown, dark for one not asking at all (staggered, backing off), with

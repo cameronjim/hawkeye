@@ -255,9 +255,14 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
   `HawkeyeThugHearing`, so walls and closed doors stop it), the archer's own sight, smoke, being aimed at, the
   squad alert, and the clocks that move Calm, Suspicious and Alerted, on a 0.25 s think (`Think`; tests call it).
   `ReportStimulus` is the one entry point for perception and tests. `Senses(EThugSense)` answers the tree's
-  questions, read when asked so a transition sees what a task did earlier in the same tick.
+  questions, read when asked so a transition sees what a task did earlier in the same tick. Being hit is a sense too:
+  `NotifyDamaged` records when his target last hit him (`Pressed`), `NotifyStaggered` drops the swing count and starts
+  the cooldown of a swing it cancelled, and `Think` keeps when she came inside his crowd distance (`HadHisSay`).
+  Rules: "Staying in the fight".
 - `AThugAIController`, the hands: public actuators the tasks call (`RequestMoveToActor`, `StartBurst`,
-  `AdvanceBurst`, `StartSwing`, `BeginCover`, `StartArcherDraw`, `FindArcherRoof`, token request and release).
+  `AdvanceBurst`, `StartSwing`, `StartPistolWhip`, `HoldGroundFacingTarget`, `TurnTowardTarget` (at
+  `CombatTurnRateDegreesPerSecond`, never a snap), `SetBackPedal`, `BeginCover`, `StartArcherDraw`, `FindArcherRoof`,
+  token request and release).
   Clocks that belong to a weapon stay with it: the burst, the archer's hold and loose window, cooldowns.
 - `ST_Thug` (`/Game/Blueprints/AI/Thug`, written by `UHawkeyeThugTreeBuilder` from `Tools/Editor/create_enemies.py`,
   run every frame by `UHawkeyeThugTreeComponent`): one condition type, `FHawkeyeThugSenseCondition`, and tasks
@@ -272,27 +277,31 @@ Rules: "Melee and thugs", "Thug variety and squad alert", "Guard AI states", "In
 Thug                    children tried in order: [condition]  -> transition
 ├─ Stunned              [Stunned]
 ├─ Reposition           [Engaged]
-│  ├─ BackAway          [Gunner, Crowded]             done -> Thug
+│  ├─ BackAway          [Gunner, Crowded, HadHisSay]  facing her; done -> Thug
 │  └─ ArcherZip         [RoofWanted]                  done -> Thug
-├─ Cover                [Engaged, Gunner, HasCover]
+├─ Cover                [Engaged, Gunner, HasCover, not TargetDown, not CloseQuarters]
+│  │                    leaves on CloseQuarters, or Crowded with HadHisSay
 │  ├─ Hide                                            done -> Relocate if CoverStale, else Peek
 │  ├─ Relocate                                        found -> Hide, none -> Peek
 │  └─ Peek
 │     ├─ StepOut                                      -> PeekBurst
 │     └─ PeekBurst                                    -> Hide if CoverOwed, else again
 ├─ Attack               [Alerted]   aims, rush speed; leaving gives the token back
+│  │                    leaves for Thug on Stunned or not Alerted; on Gunner, Crowded and HadHisSay; on RoofWanted
 │  ├─ HoldFire          [not Engaged]
 │  ├─ StandOff          [TargetDown]
 │  ├─ Gunner            [Gunner]
+│  │  ├─ CloseQuarters  [CloseQuarters]               pistol whip on a melee token; done -> Gunner
 │  │  ├─ Approach       [OutOfRange]
-│  │  ├─ TakeCover      [AimedAt or CoverOwed]        found -> Cover, none -> Burst
-│  │  └─ Burst                                        aimed at -> TakeCover, done -> Gunner
+│  │  ├─ TakeCover      [AimedAt or CoverOwed]        found -> Cover, none or crowded -> Burst
+│  │  └─ Burst                                        CloseQuarters -> Gunner, aimed at -> TakeCover, done -> Gunner
 │  ├─ Archer            [Archer]
 │  │  └─ Draw                                         loosed -> Draw
 │  └─ Melee
-│     ├─ BackOff        [BackOffOwed]                 done -> Melee
+│     ├─ BackOff        [BackOffOwed, not Pressed]    facing her; Pressed -> Melee, done -> Melee
 │     ├─ Swing          [HoldsToken]                  done -> Melee
-│     └─ HoldRing                                     granted -> Melee
+│     ├─ Pressed        [Pressed]                     holds his ground; granted -> Melee, not Pressed -> Melee
+│     └─ HoldRing                                     Pressed -> Melee, granted -> Melee
 ├─ Investigate          [Suspicious]
 └─ Patrol
 ```
