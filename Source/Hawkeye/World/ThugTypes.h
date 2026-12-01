@@ -4,7 +4,7 @@
 #include "ThugTypes.generated.h"
 
 /**
- * The top-level states of ST_Thug, in the priority order its root tries them: Stunned, Reposition,
+ * The top-level states of ST_Thug, in the priority order its root tries them: Stunned, Dazed, Reposition,
  * Cover, Attack, Investigate, then Patrol as the fallback. The tree's states carry these names.
  */
 UENUM(BlueprintType)
@@ -21,7 +21,9 @@ enum class EThugMode : uint8
 	/** Suspicious: walk to the stimulus (an archer only turns to it), wait, give up. */
 	Investigate,
 	/** Calm: patrol points, or stand. */
-	Patrol
+	Patrol,
+	/** Dazed by the player's hit: holds his ground facing him and attacks nothing (appended: it is tried second). */
+	Dazed
 };
 
 /**
@@ -79,7 +81,11 @@ enum class EThugSense : uint8
 	 * Since she came inside RetreatTriggerDistance he has finished a pistol whip, or she has been there
 	 * PressedMemorySeconds without hitting him; and no whip or burst is under way. A gunner backs away only after it.
 	 */
-	HadHisSay
+	HadHisSay,
+	/** He is dazed (gameplay-semantics.md, "The daze"): a flinch from the player has ended and his daze has not. */
+	Dazed,
+	/** The breath after a daze: he may move and face but is granted no token and starts no attack. */
+	DazeLockout
 };
 
 /** The names of ST_Thug's states, shared by the builder that writes them and the controller that asks about them. */
@@ -87,6 +93,7 @@ namespace HawkeyeThugStates
 {
 	inline const FName Root(TEXT("Thug"));
 	inline const FName Stunned(TEXT("Stunned"));
+	inline const FName Dazed(TEXT("Dazed"));
 	inline const FName Reposition(TEXT("Reposition"));
 	inline const FName BackAway(TEXT("BackAway"));
 	inline const FName ArcherZip(TEXT("ArcherZip"));

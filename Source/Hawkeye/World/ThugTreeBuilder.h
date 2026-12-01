@@ -12,7 +12,7 @@ class UStateTree;
  * (Tools/Editor/create_enemies.py calls both functions):
  *
  *   ST_Thug          the thug's decisions (claude-docs/architecture.md, "Thugs"). Schema: StateTree AI
- *                    Component. A root that tries its children by priority (Stunned, Reposition, Cover,
+ *                    Component. A root that tries its children by priority (Stunned, Dazed, Reposition, Cover,
  *                    Attack, Investigate, Patrol); Attack holds a state per weapon, each a short sequence of
  *                    tasks. Conditions are FHawkeyeThugSenseCondition; transitions leave a state when a higher
  *                    one is wanted or its own reason is gone, and chain the fight's steps on completion.
@@ -37,7 +37,7 @@ public:
 	/** Writes ST_Thug's states into Tree (possibly a transient one) and compiles it. False when it did not compile. */
 	static bool FillThugStateTree(UStateTree* Tree);
 
-	/** The number of states under the root of Tree's editor data (the six top-level states), for verify scripts. -1 without one. */
+	/** The number of states under the root of Tree's editor data (the seven top-level states), for verify scripts. -1 without one. */
 	UFUNCTION(BlueprintCallable, Category = "Hawkeye|Thug")
 	static int32 CountThugStates(UStateTree* Tree);
 

@@ -972,6 +972,10 @@ bool AThugAIController::Senses(EThugSense Sense) const
 		return Distance < CloseQuartersRange || IsPressed(Distance);
 	case EThugSense::HadHisSay:
 		return HasHadHisSay();
+	case EThugSense::Dazed:
+		return Thug->IsDazed();
+	case EThugSense::DazeLockout:
+		return Thug->IsInDazeLockout();
 	}
 	return false;
 }
@@ -2088,7 +2092,9 @@ bool AThugAIController::StartSwing(const FHawkeyeTokenGrant& Token, float Distan
 FHawkeyeTokenGrant AThugAIController::RequestAttackToken(EHawkeyeAttackKind Kind, bool bReady)
 {
 	UCombatTokenSubsystem* Tokens = UCombatTokenSubsystem::Get(this);
-	return Tokens ? Tokens->RequestToken(GetPawn(), TargetActor, Kind, bReady) : FHawkeyeTokenGrant();
+	// The breath after a daze: he may ask, but he is not ready, so nothing is granted (gameplay-semantics.md, "The daze").
+	return Tokens ? Tokens->RequestToken(GetPawn(), TargetActor, Kind, bReady && !Senses(EThugSense::DazeLockout))
+		: FHawkeyeTokenGrant();
 }
 
 float AThugAIController::ScheduleAttackImpact(float DesiredDelaySeconds)

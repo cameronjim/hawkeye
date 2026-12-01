@@ -75,6 +75,23 @@ struct HAWKEYE_API FHawkeyeThugStunnedTask : public FStateTreeTaskCommonBase
 		const FStateTreeTransitionResult& Transition) const override;
 };
 
+/**
+ * Dazed (gameplay-semantics.md, "The daze"): his swing, burst or draw is broken and his token given back, then he holds his
+ * ground turned to the one who hit him until the tree moves him on. It asks for no token and goes nowhere.
+ */
+USTRUCT(meta = (DisplayName = "Thug Dazed", Category = "Hawkeye"))
+struct HAWKEYE_API FHawkeyeThugDazedTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FHawkeyeThugNodeInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
+		const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+};
+
 USTRUCT()
 struct HAWKEYE_API FHawkeyeThugPatrolInstanceData : public FHawkeyeThugNodeInstanceData
 {

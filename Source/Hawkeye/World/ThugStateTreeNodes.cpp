@@ -41,6 +41,29 @@ EStateTreeRunStatus FHawkeyeThugStunnedTask::EnterState(FStateTreeExecutionConte
 	return EStateTreeRunStatus::Running;
 }
 
+// --- Dazed -----------------------------------------------------------------------------------------
+
+EStateTreeRunStatus FHawkeyeThugDazedTask::EnterState(FStateTreeExecutionContext& Context,
+	const FStateTreeTransitionResult& /*Transition*/) const
+{
+	if (AThugAIController* Brain = HawkeyeThugNodes::GetBrain(Context.GetInstanceData(*this)))
+	{
+		Brain->StandDown(TEXT("dazed"));
+		Brain->SetBackPedal(false);
+	}
+	return Tick(Context, 0.f);
+}
+
+EStateTreeRunStatus FHawkeyeThugDazedTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	if (AThugAIController* Brain = HawkeyeThugNodes::GetBrain(Context.GetInstanceData(*this)))
+	{
+		// Holds his ground, turned to the one who hit him at the combat turn rate; asks for nothing.
+		Brain->HoldStillFacingTarget(DeltaTime);
+	}
+	return EStateTreeRunStatus::Running;
+}
+
 // --- Patrol ----------------------------------------------------------------------------------------
 
 EStateTreeRunStatus FHawkeyeThugPatrolTask::EnterState(FStateTreeExecutionContext& Context,

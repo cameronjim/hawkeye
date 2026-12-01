@@ -2,7 +2,7 @@
 
     /Game/Blueprints/AI/Thug/ST_Thug          the thugs' StateTree, built headless by
                                               UHawkeyeThugTreeBuilder (C++, StateTree editor API):
-                                              six top-level states by priority, the fight by weapon
+                                              seven top-level states by priority, the fight by weapon
                                               under Attack (claude-docs/architecture.md, "Thugs")
     /Game/Blueprints/AI/EQS_CoverPoints       the gunner's cover search: an EnvQuery built through its
                                               options in C++ (donut of candidates, a blocked trace from
@@ -42,7 +42,7 @@ TREE_NAME = "ST_Thug"
 QUERY_NAME = "EQS_CoverPoints"
 ARCHER_NAME = "BP_Archer"
 BUILD_TAG = "HawkeyeBuild"
-TREE_BUILD = "thug-tree-3"          # bump when UHawkeyeThugTreeBuilder's tree changes
+TREE_BUILD = "thug-tree-4"          # bump when UHawkeyeThugTreeBuilder's tree changes
 QUERY_BUILD = "cover-query-1"       # bump when FillCoverQuery changes
 
 M_ARCHER_SUIT = ARCHER_MATERIAL_PATH + "/M_ArcherSuit"
@@ -58,6 +58,7 @@ HEAVY_MATERIAL_VERSION = "heavy-1"
 HEAVY_VEST = (0.01, 0.01, 0.012)        # black
 HEAVY_HEALTH = 200.0
 HEAVY_WALK_SPEED = 300.0
+HEAVY_DAZE_HITS = 3                    # player hits inside the guard that daze him (he does not flinch)
 
 
 def _versioned_material(full_path, build_fn, version=ARCHER_MATERIAL_VERSION):
@@ -212,6 +213,10 @@ def ensure_heavy():
     if cdo is not None and cdo.get_editor_property("weapon") != unreal.ThugWeapon.SHIELD:
         c.set_props(cdo, [("weapon", unreal.ThugWeapon.SHIELD)], HEAVY_NAME)
         changed.append("weapon Shield")
+    # He does not flinch, so it takes three player hits inside DazeGuardSeconds to daze him (gameplay-semantics.md, "The daze").
+    if cdo is not None and cdo.get_editor_property("daze_hits_needed") != HEAVY_DAZE_HITS:
+        c.set_props(cdo, [("daze_hits_needed", HEAVY_DAZE_HITS)], HEAVY_NAME)
+        changed.append("daze hits {0}".format(HEAVY_DAZE_HITS))
     health = cb.cdo_component(bp, "health_component")
     if health is not None:
         changed += cb.set_if_different(health, [("max_health", HEAVY_HEALTH)],

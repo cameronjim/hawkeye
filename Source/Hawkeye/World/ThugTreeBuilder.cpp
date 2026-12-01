@@ -103,7 +103,7 @@ namespace HawkeyeThugBuilder
 		return State;
 	}
 
-	/** Stunned > Reposition > Cover > Attack > Investigate > Patrol, each leaving for the root when it should yield. */
+	/** Stunned > Dazed > Reposition > Cover > Attack > Investigate > Patrol, each leaving for the root when it should yield. */
 	static void AddTopLevel(UStateTreeState& Root);
 
 	/** The gunner's cover cycle: hide, relocate or peek, a burst, back. */
@@ -142,9 +142,15 @@ void HawkeyeThugBuilder::AddTopLevel(UStateTreeState& Root)
 	StunnedState.AddTask<FHawkeyeThugStunnedTask>();
 	GoWhen(StunnedState, Root, { Not(Stunned) }, And);
 
+	UStateTreeState& DazedState = AddState(Root, HawkeyeThugStates::Dazed,
+		TEXT("Dazed by the player's hit: holds his ground facing her, asks for no token, attacks nothing."));
+	EnterWhen(DazedState, { { EThugSense::Dazed } });
+	DazedState.AddTask<FHawkeyeThugDazedTask>();
+	GoWhen(DazedState, Root, { { Stunned }, Not(EThugSense::Dazed) }, Or);
+
 	UStateTreeState& Reposition = AddState(Root, HawkeyeThugStates::Reposition, TEXT("Getting room: the gunner backs away, the archer zips to another roof."));
 	EnterWhen(Reposition, { { Engaged } });
-	GoWhen(Reposition, Root, { { Stunned } }, And, High);
+	GoWhen(Reposition, Root, { { Stunned }, { EThugSense::Dazed } }, Or, High);
 	UStateTreeState& BackAway = AddState(Reposition, HawkeyeThugStates::BackAway,
 		TEXT("She is inside RetreatTriggerDistance, not pressing him, and he has had his say: back off facing her."));
 	EnterWhen(BackAway, { { Gunner }, { Crowded }, { HadHisSay } });
@@ -162,11 +168,11 @@ void HawkeyeThugBuilder::AddTopLevel(UStateTreeState& Root)
 	UStateTreeState& Investigate = AddState(Root, HawkeyeThugStates::Investigate, TEXT("Suspicious: to the noise, look round."));
 	EnterWhen(Investigate, { { Suspicious } });
 	Investigate.AddTask<FHawkeyeThugInvestigateTask>();
-	GoWhen(Investigate, Root, { { Stunned }, Not(Suspicious) }, Or);
+	GoWhen(Investigate, Root, { { Stunned }, { EThugSense::Dazed }, Not(Suspicious) }, Or);
 
 	UStateTreeState& Patrol = AddState(Root, HawkeyeThugStates::Patrol, TEXT("Calm: walk the patrol points."));
 	Patrol.AddTask<FHawkeyeThugPatrolTask>();
-	GoWhen(Patrol, Root, { { Stunned }, Not(Calm) }, Or);
+	GoWhen(Patrol, Root, { { Stunned }, { EThugSense::Dazed }, Not(Calm) }, Or);
 }
 
 void HawkeyeThugBuilder::AddCover(UStateTreeState& Root)
@@ -177,7 +183,8 @@ void HawkeyeThugBuilder::AddCover(UStateTreeState& Root)
 
 	UStateTreeState& Cover = AddState(Root, HawkeyeThugStates::Cover, TEXT("The gunner holds a cover point."));
 	EnterWhen(Cover, { { Engaged }, { Gunner }, { HasCover }, Not(TargetDown), Not(CloseQuarters) });
-	GoWhen(Cover, Root, { { Stunned }, Not(Engaged), { CloseQuarters }, { TargetDown } }, Or, EStateTreeTransitionPriority::High);
+	GoWhen(Cover, Root, { { Stunned }, { EThugSense::Dazed }, Not(Engaged), { CloseQuarters }, { TargetDown } }, Or,
+		EStateTreeTransitionPriority::High);
 	GoWhen(Cover, Root, { { Crowded }, { HadHisSay } }, And, EStateTreeTransitionPriority::High);
 
 	UStateTreeState& Hide = AddState(Cover, HawkeyeThugStates::Hide, TEXT("To the cover point; hidden CoverHideSeconds."));
@@ -213,7 +220,7 @@ void HawkeyeThugBuilder::AddAttack(UStateTreeState& Root, UStateTreeState& Cover
 	UStateTreeState& Attack = AddState(Root, HawkeyeThugStates::Attack, TEXT("Alerted: the fight, by weapon."));
 	EnterWhen(Attack, { { Alerted } });
 	Attack.AddTask<FHawkeyeThugEngageTask>();
-	GoWhen(Attack, Root, { { Stunned }, Not(Alerted) }, Or, High);
+	GoWhen(Attack, Root, { { Stunned }, { EThugSense::Dazed }, Not(Alerted) }, Or, High);
 	GoWhen(Attack, Root, { { Engaged }, { Gunner }, { Crowded }, { HadHisSay } }, And, High);
 	GoWhen(Attack, Root, { { Engaged }, { RoofWanted } }, And, High);
 
